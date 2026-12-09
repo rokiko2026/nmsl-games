@@ -282,6 +282,7 @@
   .chat-log {
     max-height: 145px;
     overflow-y: auto;
+    scrollbar-width: none;
     display: flex;
     flex-direction: column;
     gap: 3px;
@@ -293,6 +294,7 @@
     line-height: 1.45;
     pointer-events: none;
   }
+  .chat-log::-webkit-scrollbar { display: none; }
 
   .chat-line { text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85); word-break: break-word; }
   .chat-line.sys { color: #cbd5e1; }
@@ -1028,6 +1030,6 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js"></script>
+<script type="module" src="./src/main.js?v=2"></script>
 </body>
 </html>
