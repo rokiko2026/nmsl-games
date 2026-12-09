@@ -1,0 +1,832 @@
+import * as THREE from '../vendor/three.module.min.js';
+import { createMaterials, createTiledBoxGeometry, createSkyDome } from './textures.js';
+import { BhopPhysics, TICK_DT } from './physics.js';
+import { MAPS } from './maps.js';
+import { sfx } from './audio.js';
+import { createKnifeViewmodel } from './viewmodel.js';
+
+const STORAGE_KEY = 'nmsl_bhop_v1_';
+
+function loadJSON(key, fallback) {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY + key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveJSON(key, val) {
+  try {
+    localStorage.setItem(STORAGE_KEY + key, JSON.stringify(val));
+  } catch {
+    // Ignore private mode / quota errors
+  }
+}
+
+function formatTime(sec) {
+  if (!isFinite(sec) || sec < 0) return '00:00.00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  const cs = Math.floor((sec - Math.floor(sec)) * 100);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+
+function speedColor(spd) {
+  if (spd >= 1000) return '#f472b6';
+  if (spd >= 750) return '#fbbf24';
+  if (spd >= 520) return '#34d399';
+  if (spd >= 340) return '#38bdf8';
+  return '#f8fafc';
+}
+
+// Persistent player settings & records
+const settings = loadJSON('settings', {
+  sens: 2.2,
+  fov: 100,
+  autoBhop: true,
+  airAccel: 150,
+  viewmodel: true,
+  muted: false,
+  nick: 'Player',
+  mapIndex: 0
+});
+
+const records = loadJSON('records', {}); // { [mapId]: { bestTime, bestMaxSpeed, clears } }
+
+function persistSettings() {
+  saveJSON('settings', settings);
+}
+
+function persistRecords() {
+  saveJSON('records', records);
+}
+
+// DOM refs
+const container = document.getElementById('viewport');
+const hudMap = document.getElementById('hudMap');
+const hudStage = document.getElementById('hudStage');
+const hudTimer = document.getElementById('hudTimer');
+const hudPb = document.getElementById('hudPb');
+const hudJumps = document.getElementById('hudJumps');
+const hudStatusPill = document.getElementById('hudStatusPill');
+const speedVal = document.getElementById('speedVal');
+const speedDelta = document.getElementById('speedDelta');
+const syncVal = document.getElementById('syncVal');
+const bannerEl = document.getElementById('centerBanner');
+const chatLog = document.getElementById('chatLog');
+const chatForm = document.getElementById('chatForm');
+const chatInput = document.getElementById('chatInput');
+const menuOverlay = document.getElementById('menuOverlay');
+const resumeBtn = document.getElementById('resumeBtn');
+const restartBtn = document.getElementById('restartBtn');
+const mapGrid = document.getElementById('mapGrid');
+const sensSlider = document.getElementById('sensSlider');
+const sensNum = document.getElementById('sensNum');
+const fovSlider = document.getElementById('fovSlider');
+const fovNum = document.getElementById('fovNum');
+const autoToggle = document.getElementById('autoToggle');
+const vmToggle = document.getElementById('vmToggle');
+const muteToggle = document.getElementById('muteToggle');
+const aaSelect = document.getElementById('aaSelect');
+
+const keyEls = {
+  w: document.getElementById('kW'),
+  a: document.getElementById('kA'),
+  s: document.getElementById('kS'),
+  d: document.getElementById('kD'),
+  jump: document.getElementById('kJump'),
+  crouch: document.getElementById('kCrouch')
+};
+
+// Three.js scene setup
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+container.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xb6cfe8);
+scene.fog = new THREE.FogExp2(0xbed5ec, 0.000145);
+
+const camera = new THREE.PerspectiveCamera(settings.fov, window.innerWidth / window.innerHeight, 2, 24000);
+scene.add(camera);
+
+// Classic bright Source daylight lighting
+const hemiLight = new THREE.HemisphereLight(0xf0f7ff, 0x627082, 0.95);
+scene.add(hemiLight);
+
+const sunLight = new THREE.DirectionalLight(0xfff8ec, 1.15);
+sunLight.position.set(1200, 2600, 900);
+scene.add(sunLight);
+
+const fillLight = new THREE.DirectionalLight(0xc2d8f0, 0.35);
+fillLight.position.set(-1400, 900, -1600);
+scene.add(fillLight);
+
+scene.add(createSkyDome());
+
+const materials = createMaterials();
+const viewmodel = createKnifeViewmodel();
+viewmodel.group.visible = settings.viewmodel;
+camera.add(viewmodel.group);
+
+// Physics & runtime state
+const physics = new BhopPhysics({
+  autoBhop: settings.autoBhop,
+  airAccel: settings.airAccel
+});
+sfx.setMuted(settings.muted);
+
+let currentMap = MAPS[Math.max(0, Math.min(MAPS.length - 1, settings.mapIndex || 0))];
+let mapGroup = null;
+let blockMeshes = new Map();
+let flashPads = []; // { mesh, timer }
+let zoneBeacons = [];
+
+let currentStage = 1;
+let runState = 'start'; // 'start' | 'running' | 'finished' | 'practice'
+let runTime = 0;
+let practiceCP = null; // { x, y, z, yaw }
+let inStartZone = true;
+let pointerLocked = false;
+let chatOpen = false;
+let bannerTimer = 0;
+
+// Input state
+const keysDown = new Set();
+let pendingYawDelta = 0;
+let tickYawDelta = 0;
+let jumpPressedQueued = false;
+
+// Chat system (local + command parser, ready for Stage 2 WebSocket integration)
+function addChat(text, cls = 'sys') {
+  const line = document.createElement('div');
+  line.className = `chat-line ${cls}`;
+  line.textContent = text;
+  chatLog.appendChild(line);
+  while (chatLog.children.length > 40) {
+    chatLog.removeChild(chatLog.firstChild);
+  }
+  chatLog.scrollTop = chatLog.scrollHeight;
+}
+
+function showBanner(text, color = '#fbbf24', duration = 1.6) {
+  bannerEl.textContent = text;
+  bannerEl.style.color = color;
+  bannerEl.classList.add('show');
+  bannerTimer = duration;
+}
+
+function getStageSpawn(stageNum) {
+  return currentMap.stages.find((s) => s.stage === stageNum) || currentMap.stages[0];
+}
+
+function spawnAt(stageNum, resetTimer = false) {
+  const sp = getStageSpawn(stageNum);
+  currentStage = sp.stage;
+  physics.resetState(sp.x, sp.y, sp.z, sp.yaw);
+  if (resetTimer) {
+    runState = 'start';
+    runTime = 0;
+    inStartZone = true;
+    practiceCP = null;
+    physics.resetRunMetrics();
+  }
+  updateHudStatic();
+}
+
+function loadMap(index, announce = true) {
+  settings.mapIndex = index;
+  persistSettings();
+  currentMap = MAPS[index];
+
+  if (mapGroup) {
+    scene.remove(mapGroup);
+    mapGroup.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+    });
+  }
+
+  mapGroup = new THREE.Group();
+  blockMeshes = new Map();
+  flashPads = [];
+  zoneBeacons = [];
+
+  currentMap.blocks.forEach((b) => {
+    const geo = createTiledBoxGeometry(b.w, b.h, b.d, 128);
+    let mat = materials.grey;
+    if (b.type === 'bhop') mat = materials.orange;
+    else if (b.type === 'stage') mat = materials.stage;
+    else if (b.type === 'start') mat = materials.start;
+    else if (b.type === 'end') mat = materials.end;
+    else if (b.type === 'boost') mat = materials.boost;
+    else if (b.type === 'dark') mat = materials.dark;
+    else if (b.type === 'wall') mat = materials.wall;
+
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(b.cx, b.topY - b.h / 2, b.cz);
+    mapGroup.add(mesh);
+    blockMeshes.set(b, mesh);
+
+    // Subtle translucent corner beacon framing for Start / End zones
+    if (b.type === 'start' || b.type === 'end') {
+      const col = b.type === 'start' ? 0x34d399 : 0xfbbf24;
+      const beamGeo = new THREE.BoxGeometry(b.w + 4, 8, b.d + 4);
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity: 0.35,
+        wireframe: true
+      });
+      const frame = new THREE.Mesh(beamGeo, beamMat);
+      frame.position.set(b.cx, b.topY + 6, b.cz);
+      mapGroup.add(frame);
+      zoneBeacons.push(frame);
+    }
+  });
+
+  scene.add(mapGroup);
+  spawnAt(1, true);
+  renderMapCards();
+
+  if (announce) {
+    addChat(`[系统] 已加载地图 ${currentMap.name}（${currentMap.label} · ${currentMap.tier}）`, 'info');
+    showBanner(`${currentMap.name}`, '#f8fafc', 1.5);
+  }
+}
+
+function updateHudStatic() {
+  hudMap.textContent = currentMap.name;
+  hudStage.textContent = `Stage ${currentStage}/${currentMap.stages.length}`;
+  const rec = records[currentMap.id];
+  hudPb.textContent = rec && rec.bestTime ? `PB ${formatTime(rec.bestTime)}` : 'PB --:--.--';
+  hudStatusPill.textContent = `${settings.autoBhop ? 'AUTO' : 'SCROLL'} · ${settings.airAccel}AA · 128T`;
+}
+
+function renderMapCards() {
+  mapGrid.innerHTML = '';
+  MAPS.forEach((m, idx) => {
+    const rec = records[m.id];
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = `map-card ${m.id === currentMap.id ? 'active' : ''}`;
+    card.innerHTML = `
+      <div class="map-card-top">
+        <span class="map-name">${m.name}</span>
+        <span class="map-tier">${m.tier}</span>
+      </div>
+      <div class="map-label">${m.label}</div>
+      <div class="map-desc">${m.desc}</div>
+      <div class="map-meta">
+        <span>PB: ${rec && rec.bestTime ? formatTime(rec.bestTime) : '--:--.--'}</span>
+        <span>极速: ${rec && rec.bestMaxSpeed ? Math.round(rec.bestMaxSpeed) + ' u/s' : '--'}</span>
+      </div>
+    `;
+    card.addEventListener('click', () => {
+      loadMap(idx, true);
+      lockPointer();
+    });
+    mapGrid.appendChild(card);
+  });
+}
+
+function syncMenuControls() {
+  sensSlider.value = String(settings.sens);
+  sensNum.textContent = settings.sens.toFixed(1);
+  fovSlider.value = String(settings.fov);
+  fovNum.textContent = String(settings.fov);
+  autoToggle.checked = settings.autoBhop;
+  vmToggle.checked = settings.viewmodel;
+  muteToggle.checked = !settings.muted;
+  aaSelect.value = String(settings.airAccel);
+  updateHudStatic();
+}
+
+sensSlider.addEventListener('input', () => {
+  settings.sens = parseFloat(sensSlider.value);
+  sensNum.textContent = settings.sens.toFixed(1);
+  persistSettings();
+});
+
+fovSlider.addEventListener('input', () => {
+  settings.fov = parseInt(fovSlider.value, 10);
+  fovNum.textContent = String(settings.fov);
+  camera.fov = settings.fov;
+  camera.updateProjectionMatrix();
+  persistSettings();
+});
+
+autoToggle.addEventListener('change', () => {
+  settings.autoBhop = autoToggle.checked;
+  physics.cvars.autoBhop = settings.autoBhop;
+  persistSettings();
+  updateHudStatic();
+});
+
+vmToggle.addEventListener('change', () => {
+  settings.viewmodel = vmToggle.checked;
+  viewmodel.group.visible = settings.viewmodel;
+  persistSettings();
+});
+
+muteToggle.addEventListener('change', () => {
+  settings.muted = !muteToggle.checked;
+  sfx.setMuted(settings.muted);
+  persistSettings();
+});
+
+aaSelect.addEventListener('change', () => {
+  settings.airAccel = parseInt(aaSelect.value, 10);
+  physics.cvars.airAccel = settings.airAccel;
+  persistSettings();
+  updateHudStatic();
+});
+
+// PointerLock & menu management
+function lockPointer() {
+  if (chatOpen) closeChat();
+  menuOverlay.classList.add('hidden');
+  if (renderer.domElement.requestPointerLock) {
+    renderer.domElement.requestPointerLock();
+  }
+}
+
+document.addEventListener('pointerlockchange', () => {
+  pointerLocked = document.pointerLockElement === renderer.domElement;
+  if (!pointerLocked && !chatOpen) {
+    menuOverlay.classList.remove('hidden');
+    keysDown.clear();
+  } else if (pointerLocked) {
+    menuOverlay.classList.add('hidden');
+  }
+});
+
+resumeBtn.addEventListener('click', lockPointer);
+restartBtn.addEventListener('click', () => {
+  spawnAt(1, true);
+  sfx.startRun();
+  lockPointer();
+});
+
+renderer.domElement.addEventListener('click', () => {
+  if (!pointerLocked && !chatOpen && menuOverlay.classList.contains('hidden')) {
+    lockPointer();
+  }
+});
+
+// Chat / command box
+function openChat() {
+  chatOpen = true;
+  keysDown.clear();
+  if (document.pointerLockElement) document.exitPointerLock();
+  menuOverlay.classList.add('hidden');
+  chatForm.classList.add('open');
+  chatInput.focus();
+}
+
+function closeChat() {
+  chatOpen = false;
+  chatForm.classList.remove('open');
+  chatInput.value = '';
+  chatInput.blur();
+}
+
+function handleCommand(raw) {
+  const text = raw.trim();
+  if (!text) return;
+
+  if (!text.startsWith('/')) {
+    addChat(`${settings.nick}: ${text}`, 'player');
+    return;
+  }
+
+  const parts = text.slice(1).split(/\s+/);
+  const cmd = parts[0].toLowerCase();
+  const arg = parts[1];
+
+  if (cmd === 'r' || cmd === 'restart') {
+    spawnAt(1, true);
+    sfx.startRun();
+    addChat('[系统] 已回到起点，计时器重置。', 'sys');
+  } else if (cmd === 'cp' || cmd === 's') {
+    savePracticeCP();
+  } else if (cmd === 'tp' || cmd === 't') {
+    loadPracticeCP();
+  } else if (cmd === 'map') {
+    const idx = parseInt(arg, 10) - 1;
+    if (idx >= 0 && idx < MAPS.length) {
+      loadMap(idx, true);
+    } else {
+      addChat(`[系统] 可用地图：/map 1 (${MAPS[0].name}), /map 2 (${MAPS[1].name}), /map 3 (${MAPS[2].name})`, 'sys');
+    }
+  } else if (cmd === 'auto') {
+    settings.autoBhop = !settings.autoBhop;
+    physics.cvars.autoBhop = settings.autoBhop;
+    persistSettings();
+    syncMenuControls();
+    addChat(`[系统] Auto-BHOP 已${settings.autoBhop ? '开启' : '关闭'}。`, 'sys');
+  } else if (cmd === 'aa') {
+    const v = parseInt(arg, 10);
+    if (v >= 10 && v <= 2000) {
+      settings.airAccel = v;
+      physics.cvars.airAccel = v;
+      persistSettings();
+      syncMenuControls();
+      addChat(`[系统] sv_airaccelerate 已设为 ${v}。`, 'sys');
+    } else {
+      addChat('[系统] 用法：/aa 100 | /aa 150 | /aa 1000', 'sys');
+    }
+  } else if (cmd === 'fov') {
+    const v = parseInt(arg, 10);
+    if (v >= 75 && v <= 125) {
+      settings.fov = v;
+      camera.fov = v;
+      camera.updateProjectionMatrix();
+      persistSettings();
+      syncMenuControls();
+      addChat(`[系统] 视角 FOV 已设为 ${v}。`, 'sys');
+    } else {
+      addChat('[系统] 用法：/fov 90~120', 'sys');
+    }
+  } else if (cmd === 'sens') {
+    const v = parseFloat(arg);
+    if (v >= 0.2 && v <= 10) {
+      settings.sens = v;
+      persistSettings();
+      syncMenuControls();
+      addChat(`[系统] 鼠标灵敏度已设为 ${v.toFixed(1)}。`, 'sys');
+    } else {
+      addChat('[系统] 用法：/sens 0.5~8.0', 'sys');
+    }
+  } else if (cmd === 'nick' && arg) {
+    settings.nick = parts.slice(1).join(' ').slice(0, 16);
+    persistSettings();
+    addChat(`[系统] 昵称已修改为 ${settings.nick}。`, 'sys');
+  } else if (cmd === 'vm') {
+    settings.viewmodel = !settings.viewmodel;
+    viewmodel.group.visible = settings.viewmodel;
+    persistSettings();
+    syncMenuControls();
+    addChat(`[系统] 手持小刀已${settings.viewmodel ? '显示' : '隐藏'}。`, 'sys');
+  } else if (cmd === 'help') {
+    addChat('[指令] /r 重开 · /cp 存点 · /tp 读点 · /map 1|2|3 切图 · /auto 自动连跳 · /aa 加速 · /fov 视角 · /sens 灵敏度 · /nick 改名', 'info');
+  } else {
+    addChat(`[系统] 未知指令 /${cmd}，输入 /help 查看帮助。`, 'warn');
+  }
+}
+
+function savePracticeCP() {
+  if (!physics.grounded) {
+    addChat('[存点] 需落地后才能存点。', 'warn');
+    return;
+  }
+  practiceCP = { x: physics.x, y: physics.y + 1, z: physics.z, yaw: physics.yaw };
+  runState = 'practice';
+  sfx.stage();
+  addChat('[练习] 已保存自定义存点（练习模式不计入正式 PB，按 R 重开）。', 'sys');
+}
+
+function loadPracticeCP() {
+  if (practiceCP) {
+    physics.resetState(practiceCP.x, practiceCP.y, practiceCP.z, practiceCP.yaw);
+    runState = 'practice';
+    sfx.teleport();
+  } else {
+    spawnAt(currentStage, currentStage === 1);
+    sfx.teleport();
+  }
+}
+
+chatForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  handleCommand(chatInput.value);
+  closeChat();
+  lockPointer();
+});
+
+// Mouse & Keyboard events
+document.addEventListener('mousemove', (e) => {
+  if (!pointerLocked) return;
+  const factor = 0.00072 * settings.sens;
+  const dyaw = -e.movementX * factor;
+  const dpitch = -e.movementY * factor;
+  physics.yaw += dyaw;
+  physics.pitch = Math.max(-Math.PI * 0.485, Math.min(Math.PI * 0.485, physics.pitch + dpitch));
+  pendingYawDelta += dyaw;
+});
+
+window.addEventListener('wheel', (e) => {
+  if (!pointerLocked) return;
+  if (e.deltaY !== 0) {
+    jumpPressedQueued = true;
+  }
+}, { passive: true });
+
+document.addEventListener('keydown', (e) => {
+  if (chatOpen) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeChat();
+      lockPointer();
+    }
+    return;
+  }
+
+  const code = e.code;
+
+  // Open chat with T or Enter when playing
+  if ((code === 'KeyT' || code === 'Enter') && pointerLocked) {
+    e.preventDefault();
+    openChat();
+    return;
+  }
+
+  if (!pointerLocked) return;
+
+  if (code === 'Space') {
+    e.preventDefault();
+    if (!keysDown.has('Space')) jumpPressedQueued = true;
+  }
+
+  if (code === 'KeyR') {
+    e.preventDefault();
+    spawnAt(1, true);
+    sfx.startRun();
+    showBanner('重新计时', '#34d399', 0.9);
+    return;
+  }
+  if (code === 'Digit1') {
+    savePracticeCP();
+    return;
+  }
+  if (code === 'Digit2') {
+    loadPracticeCP();
+    return;
+  }
+  if (code === 'KeyF') {
+    viewmodel.triggerInspect();
+    sfx.inspect();
+    return;
+  }
+  if (code === 'KeyV') {
+    settings.viewmodel = !settings.viewmodel;
+    viewmodel.group.visible = settings.viewmodel;
+    persistSettings();
+    syncMenuControls();
+    return;
+  }
+  if (code === 'KeyM') {
+    settings.muted = !settings.muted;
+    sfx.setMuted(settings.muted);
+    persistSettings();
+    syncMenuControls();
+    return;
+  }
+
+  keysDown.add(code);
+});
+
+document.addEventListener('keyup', (e) => {
+  keysDown.delete(e.code);
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Zone checks & game callbacks
+const physicsCallbacks = {
+  onJump(spd) {
+    sfx.jump(spd);
+    const gain = physics.lastJumpGain;
+    speedDelta.textContent = gain >= 0 ? `+${gain}` : `${gain}`;
+    speedDelta.style.color = gain >= 0 ? '#34d399' : '#fb7185';
+  },
+  onLand(impact) {
+    sfx.land(impact);
+  },
+  onStep() {
+    sfx.step();
+  },
+  onBoost() {
+    sfx.boost();
+    showBanner('BOOST!', '#38bdf8', 0.7);
+  },
+  onBhopFail(block) {
+    const mesh = blockMeshes.get(block);
+    if (mesh) {
+      mesh.material = materials.orangeWarn;
+      flashPads.push({ mesh, timer: 0.28 });
+    }
+    sfx.teleport();
+    if (practiceCP) {
+      loadPracticeCP();
+    } else {
+      spawnAt(currentStage, currentStage === 1);
+    }
+    showBanner('停留过久 · 回到本段起点', '#fb7185', 0.9);
+  }
+};
+
+function checkZones() {
+  // Void fall check
+  if (physics.y < currentMap.killY) {
+    sfx.teleport();
+    if (practiceCP) {
+      loadPracticeCP();
+    } else {
+      spawnAt(currentStage, currentStage === 1);
+    }
+    return;
+  }
+
+  // Check if inside Start Zone XZ bounds
+  const startBlock = currentMap.blocks.find((b) => b.type === 'start');
+  const insideStart = startBlock &&
+    physics.x >= startBlock.minX && physics.x <= startBlock.maxX &&
+    physics.z >= startBlock.minZ && physics.z <= startBlock.maxZ &&
+    physics.y >= startBlock.maxY - 8 && physics.y <= startBlock.maxY + 180;
+
+  if (insideStart) {
+    if (runState !== 'start') {
+      runState = 'start';
+      runTime = 0;
+      currentStage = 1;
+      practiceCP = null;
+      physics.resetRunMetrics();
+      updateHudStatic();
+    }
+    inStartZone = true;
+    // Classic CS start-zone speed cap to keep runs fair
+    const spd = physics.getHorizSpeed();
+    if (spd > physics.cvars.startSpeedCap) {
+      const s = physics.cvars.startSpeedCap / spd;
+      physics.vx *= s;
+      physics.vz *= s;
+    }
+  } else if (inStartZone && runState === 'start') {
+    inStartZone = false;
+    runState = 'running';
+    runTime = 0;
+    physics.resetRunMetrics();
+    sfx.startRun();
+  }
+
+  // Check grounded special zones (Stage & End)
+  const gb = physics.groundBlock;
+  if (!gb) return;
+
+  if (gb.type === 'stage' && gb.stage && gb.stage > currentStage) {
+    currentStage = gb.stage;
+    updateHudStatic();
+    sfx.stage();
+    showBanner(`STAGE ${currentStage} / ${currentMap.stages.length}`, '#38bdf8', 1.1);
+  }
+
+  if (gb.type === 'end' && runState === 'running') {
+    runState = 'finished';
+    const prev = records[currentMap.id] || { bestTime: null, bestMaxSpeed: 0, clears: 0 };
+    const isPB = !prev.bestTime || runTime < prev.bestTime;
+    prev.clears = (prev.clears || 0) + 1;
+    if (isPB) prev.bestTime = runTime;
+    if (physics.maxSpeed > (prev.bestMaxSpeed || 0)) prev.bestMaxSpeed = physics.maxSpeed;
+    records[currentMap.id] = prev;
+    persistRecords();
+    updateHudStatic();
+    renderMapCards();
+
+    sfx.finish(isPB);
+    const timeStr = formatTime(runTime);
+    const msg = isPB
+      ? `新纪录！${timeStr} · 极速 ${Math.round(physics.maxSpeed)} u/s`
+      : `通关！${timeStr} · 极速 ${Math.round(physics.maxSpeed)} u/s`;
+    showBanner(msg, isPB ? '#fbbf24' : '#34d399', 3.0);
+    addChat(
+      `[通关] ${settings.nick} 完成 ${currentMap.name}！用时 ${timeStr} | 跳跃 ${physics.jumps} 次 | 同步 ${physics.getSyncPercent()}% | 极速 ${Math.round(physics.maxSpeed)} u/s${isPB ? ' ★ NEW PB' : ''}`,
+      isPB ? 'pb' : 'info'
+    );
+  }
+}
+
+function updateLiveHud() {
+  const spd = Math.round(physics.getHorizSpeed());
+  speedVal.textContent = String(spd);
+  speedVal.style.color = speedColor(spd);
+  syncVal.textContent = `SYNC ${physics.getSyncPercent()}%`;
+
+  if (runState === 'practice') {
+    hudTimer.textContent = 'PRACTICE';
+    hudTimer.style.color = '#94a3b8';
+  } else {
+    hudTimer.textContent = formatTime(runTime);
+    hudTimer.style.color = runState === 'finished' ? '#fbbf24' : runState === 'running' ? '#34d399' : '#e2e8f0';
+  }
+  hudJumps.textContent = `${physics.jumps} 跳`;
+
+  keyEls.w.classList.toggle('on', keysDown.has('KeyW'));
+  keyEls.a.classList.toggle('on', keysDown.has('KeyA'));
+  keyEls.s.classList.toggle('on', keysDown.has('KeyS'));
+  keyEls.d.classList.toggle('on', keysDown.has('KeyD'));
+  keyEls.jump.classList.toggle('on', keysDown.has('Space'));
+  keyEls.crouch.classList.toggle('on', keysDown.has('ControlLeft') || keysDown.has('ShiftLeft'));
+}
+
+// Main 128Hz fixed-timestep game loop with render interpolation
+let accumulator = 0;
+let lastFrame = performance.now();
+
+function tickFrame(now) {
+  const frameDt = Math.min(0.05, (now - lastFrame) / 1000);
+  lastFrame = now;
+
+  if (pointerLocked) {
+    accumulator += frameDt;
+    const maxSteps = 8;
+    let steps = 0;
+
+    while (accumulator >= TICK_DT && steps < maxSteps) {
+      const forward = (keysDown.has('KeyW') ? 1 : 0) - (keysDown.has('KeyS') ? 1 : 0);
+      const side = (keysDown.has('KeyD') ? 1 : 0) - (keysDown.has('KeyA') ? 1 : 0);
+      const jumpHeld = keysDown.has('Space');
+      const crouch = keysDown.has('ControlLeft') || keysDown.has('ShiftLeft');
+
+      // Distribute accumulated mouse yaw smoothly across ticks in this frame
+      const remainingTicks = Math.max(1, Math.floor(accumulator / TICK_DT));
+      tickYawDelta = pendingYawDelta / remainingTicks;
+      pendingYawDelta -= tickYawDelta;
+
+      physics.step(
+        { forward, side, jumpHeld, jumpPressed: jumpPressedQueued, crouch, yawDelta: tickYawDelta },
+        currentMap.blocks,
+        physicsCallbacks
+      );
+      jumpPressedQueued = false;
+
+      if (runState === 'running') runTime += TICK_DT;
+      checkZones();
+
+      accumulator -= TICK_DT;
+      steps++;
+    }
+    pendingYawDelta = 0;
+  } else {
+    accumulator = 0;
+    pendingYawDelta = 0;
+    jumpPressedQueued = false;
+  }
+
+  // Update visual timers (beacon bob, warn flash, center banner)
+  const tSec = now * 0.001;
+  zoneBeacons.forEach((b, i) => {
+    b.position.y += Math.sin(tSec * 2.5 + i) * 0.06;
+  });
+
+  for (let i = flashPads.length - 1; i >= 0; i--) {
+    flashPads[i].timer -= frameDt;
+    if (flashPads[i].timer <= 0) {
+      flashPads[i].mesh.material = materials.orange;
+      flashPads.splice(i, 1);
+    }
+  }
+
+  if (bannerTimer > 0) {
+    bannerTimer -= frameDt;
+    if (bannerTimer <= 0) bannerEl.classList.remove('show');
+  }
+
+  // Smooth camera interpolation between previous & current physics tick
+  const alpha = pointerLocked ? Math.min(1, accumulator / TICK_DT) : 1;
+  const rx = physics.prevX + (physics.x - physics.prevX) * alpha;
+  const ry = physics.prevY + (physics.y - physics.prevY) * alpha;
+  const rz = physics.prevZ + (physics.z - physics.prevZ) * alpha;
+
+  camera.position.set(rx, ry + physics.eyeOffset, rz);
+  camera.rotation.order = 'YXZ';
+  camera.rotation.y = physics.yaw;
+  camera.rotation.x = physics.pitch;
+
+  // Update CS knife viewmodel
+  const sideInput = (keysDown.has('KeyD') ? 1 : 0) - (keysDown.has('KeyA') ? 1 : 0);
+  viewmodel.update(frameDt, {
+    grounded: physics.grounded,
+    horizSpeed: physics.getHorizSpeed(),
+    vy: physics.vy,
+    yawDelta: tickYawDelta,
+    sideMove: sideInput
+  });
+
+  updateLiveHud();
+  renderer.render(scene, camera);
+  requestAnimationFrame(tickFrame);
+}
+
+// Init
+syncMenuControls();
+loadMap(settings.mapIndex || 0, false);
+addChat('[系统] 欢迎来到 nmsl.kz.ci BHOP（阶段 1 · 经典 CS 物理版）。', 'info');
+addChat('[提示] 按 T 打开聊天/指令栏（输入 /help 查看全部指令），按 R 重开，按 F 检视小刀。', 'sys');
+requestAnimationFrame(tickFrame);

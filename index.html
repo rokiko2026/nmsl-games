@@ -4,16 +4,674 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>在线游戏 · nmsl.kz.ci</title>
+<meta name="description" content="在线 CS 经典 128-Tick BHOP 跳跃游戏 · nmsl.kz.ci">
 <style>
+  :root {
+    --panel: rgba(15, 19, 26, 0.78);
+    --panel-strong: rgba(12, 16, 22, 0.92);
+    --border: rgba(255, 255, 255, 0.14);
+    --orange: #e8842c;
+    --cyan: #38bdf8;
+    --green: #34d399;
+    --gold: #fbbf24;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+  }
+
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body {
-    min-height: 100vh;
-    background: #0f0f1a;
-    color: #e8e8f0;
-    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #1a222d;
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    user-select: none;
+  }
+
+  #viewport {
+    position: fixed;
+    inset: 0;
+  }
+
+  #viewport canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* Crosshair */
+  .crosshair {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 10;
+  }
+  .crosshair span {
+    position: absolute;
+    background: #4ade80;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.75);
+  }
+  .crosshair .h1 { width: 8px; height: 2px; left: -12px; top: -1px; }
+  .crosshair .h2 { width: 8px; height: 2px; left: 4px; top: -1px; }
+  .crosshair .v1 { width: 2px; height: 8px; left: -1px; top: -12px; }
+  .crosshair .v2 { width: 2px; height: 8px; left: -1px; top: 4px; }
+
+  /* Top Timer HUD */
+  .top-hud {
+    position: fixed;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 8px 18px;
+    border-radius: 10px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(8px);
+    z-index: 12;
+    pointer-events: none;
+  }
+
+  .top-hud .map-block {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .top-hud .map-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: #fff;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+
+  .top-hud .stage-name {
+    font-size: 11px;
+    color: var(--orange);
+    font-weight: 600;
+  }
+
+  .top-hud .timer-val {
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+    min-width: 130px;
+    text-align: center;
+  }
+
+  .top-hud .sub-stats {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    font-size: 11px;
+    color: var(--muted);
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+
+  /* Top-right status badge */
+  .top-right {
+    position: fixed;
+    top: 14px;
+    right: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    z-index: 12;
+    pointer-events: none;
+  }
+
+  .pill {
+    padding: 5px 10px;
+    border-radius: 7px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    font-size: 11px;
+    color: #cbd5e1;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    backdrop-filter: blur(6px);
+  }
+
+  .pill.phase {
+    color: var(--orange);
+  }
+
+  /* Center event banner */
+  .center-banner {
+    position: fixed;
+    top: 24%;
+    left: 50%;
+    transform: translate(-50%, -50%) scale(0.96);
+    padding: 8px 18px;
+    border-radius: 8px;
+    background: rgba(10, 14, 20, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s, transform 0.2s;
+    z-index: 14;
+    white-space: nowrap;
+  }
+  .center-banner.show {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+
+  /* Center-Bottom Speedometer & Keys (Authentic CS BHOP HUD) */
+  .bottom-hud {
+    position: fixed;
+    bottom: 22px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+    z-index: 12;
+  }
+
+  .speed-box {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 6px 16px;
+    border-radius: 10px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(6px);
+  }
+
+  .speed-num {
+    font-size: 36px;
+    font-weight: 900;
+    line-height: 1;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+  }
+
+  .speed-unit {
+    font-size: 12px;
+    color: var(--muted);
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+
+  .speed-delta {
+    font-size: 13px;
+    font-weight: 700;
+    min-width: 34px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+
+  .sync-tag {
+    font-size: 11px;
+    color: #cbd5e1;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    letter-spacing: 0.8px;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+  }
+
+  .keys-hud {
+    display: grid;
+    grid-template-columns: repeat(3, 30px);
+    gap: 4px;
+    align-items: center;
+    justify-items: center;
+  }
+
+  .key-cap {
+    width: 30px;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 5px;
+    background: rgba(15, 19, 26, 0.68);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 11px;
+    font-weight: 700;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    transition: background 0.05s, color 0.05s, border-color 0.05s;
+  }
+
+  .key-cap.wide {
+    grid-column: span 2;
+    width: 64px;
+  }
+
+  .key-cap.on {
+    background: var(--orange);
+    border-color: #fdba74;
+    color: #0b0f16;
+  }
+
+  /* Bottom-Left Chat / Command Feed (Stage 2 Multiplayer Ready) */
+  .chat-wrap {
+    position: fixed;
+    left: 16px;
+    bottom: 20px;
+    width: min(390px, calc(100vw - 32px));
+    z-index: 16;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .chat-log {
+    max-height: 145px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(12, 16, 22, 0.52);
+    backdrop-filter: blur(4px);
+    font-size: 12.5px;
+    line-height: 1.45;
+    pointer-events: none;
+  }
+
+  .chat-line { text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85); word-break: break-word; }
+  .chat-line.sys { color: #cbd5e1; }
+  .chat-line.info { color: #7dd3fc; }
+  .chat-line.pb { color: #fde047; font-weight: 700; }
+  .chat-line.warn { color: #fda4af; }
+  .chat-line.player { color: #ffffff; }
+
+  .chat-form {
+    display: none;
+    gap: 6px;
+  }
+  .chat-form.open {
+    display: flex;
+  }
+  .chat-form input {
+    flex: 1;
+    padding: 8px 12px;
+    border-radius: 7px;
+    border: 1px solid var(--orange);
+    background: var(--panel-strong);
+    color: #fff;
+    font-size: 13px;
+    outline: none;
+    font-family: inherit;
+  }
+
+  /* Pause / Start Menu Overlay */
+  .menu-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(10, 14, 20, 0.72);
+    backdrop-filter: blur(10px);
+    transition: opacity 0.18s;
+  }
+  .menu-overlay.hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .menu-card {
+    width: min(860px, 100%);
+    max-height: 92vh;
+    overflow-y: auto;
+    border-radius: 16px;
+    background: var(--panel-strong);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 26px 65px rgba(0, 0, 0, 0.65);
+    padding: 24px 26px;
+  }
+
+  .menu-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding-bottom: 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .menu-eyebrow {
+    font-size: 11px;
+    letter-spacing: 1.6px;
+    text-transform: uppercase;
+    color: var(--orange);
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+
+  .menu-head h1 {
+    font-size: 26px;
+    font-weight: 800;
+    color: #fff;
+  }
+
+  .menu-head p {
+    margin-top: 4px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .menu-actions {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .btn-primary {
+    padding: 11px 22px;
+    border: none;
+    border-radius: 9px;
+    background: var(--orange);
+    color: #0b0f16;
+    font-size: 14px;
+    font-weight: 800;
+    cursor: pointer;
+    font-family: inherit;
+    transition: filter 0.15s, transform 0.15s;
+  }
+  .btn-primary:hover { filter: brightness(1.08); transform: translateY(-1px); }
+
+  .btn-ghost {
+    padding: 10px 16px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.05);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .btn-ghost:hover { border-color: var(--orange); }
+
+  .section-title {
+    margin-top: 18px;
+    margin-bottom: 10px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .map-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .map-card {
+    text-align: left;
+    padding: 14px;
+    border-radius: 11px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.04);
+    color: inherit;
+    cursor: pointer;
+    font-family: inherit;
+    transition: border-color 0.15s, background 0.15s, transform 0.15s;
+  }
+  .map-card:hover {
+    border-color: var(--orange);
+    background: rgba(232, 132, 44, 0.09);
+    transform: translateY(-2px);
+  }
+  .map-card.active {
+    border-color: var(--orange);
+    background: rgba(232, 132, 44, 0.16);
+  }
+
+  .map-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  .map-card .map-name {
+    font-size: 13px;
+    font-weight: 800;
+    color: #fff;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  .map-card .map-tier {
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.1);
+    color: #fdba74;
+    white-space: nowrap;
+  }
+  .map-card .map-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: #e2e8f0;
+    margin-bottom: 5px;
+  }
+  .map-card .map-desc {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.5;
+    margin-bottom: 10px;
+  }
+  .map-card .map-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #cbd5e1;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .settings-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .setting-box {
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 12.5px;
+  }
+
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+
+  .setting-box input[type="range"] {
+    width: 100%;
+    accent-color: var(--orange);
+  }
+
+  .setting-box select {
+    width: 100%;
+    padding: 5px 8px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: #161c26;
+    color: #fff;
+    font-size: 12px;
+  }
+
+  .toggle-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 12px;
+    font-size: 13px;
+    color: #e2e8f0;
+  }
+
+  .toggle-row label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+
+  .toggle-row input { accent-color: var(--orange); }
+
+  .guide-box {
+    margin-top: 16px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: rgba(56, 189, 248, 0.08);
+    border: 1px solid rgba(56, 189, 248, 0.22);
+    font-size: 12.5px;
+    color: #cbd5e1;
+    line-height: 1.65;
+  }
+
+  .guide-box b { color: #fff; }
+  kbd {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 11px;
+    color: #fff;
+    margin: 0 2px;
+  }
+
+  @media (max-width: 720px) {
+    .map-grid, .settings-grid { grid-template-columns: 1fr; }
+    .top-right { display: none; }
   }
 </style>
 </head>
 <body>
+<div id="viewport"></div>
+
+<!-- Center Crosshair -->
+<div class="crosshair" aria-hidden="true">
+  <span class="h1"></span><span class="h2"></span>
+  <span class="v1"></span><span class="v2"></span>
+</div>
+
+<!-- Top Timer HUD -->
+<div class="top-hud">
+  <div class="map-block">
+    <span class="map-name" id="hudMap">bhop_dev_eazy</span>
+    <span class="stage-name" id="hudStage">Stage 1/4</span>
+  </div>
+  <div class="timer-val" id="hudTimer">00:00.00</div>
+  <div class="sub-stats">
+    <span id="hudPb">PB --:--.--</span>
+    <span id="hudJumps">0 跳</span>
+  </div>
+</div>
+
+<!-- Top-Right Mode Badges -->
+<div class="top-right">
+  <div class="pill" id="hudStatusPill">AUTO · 150AA · 128T</div>
+  <div class="pill phase">单人训练（阶段 1 · 联机待接入）</div>
+</div>
+
+<!-- Center Notification Banner -->
+<div class="center-banner" id="centerBanner"></div>
+
+<!-- Bottom-Center Speedometer & Keypress HUD -->
+<div class="bottom-hud">
+  <div class="speed-box">
+    <span class="speed-num" id="speedVal">0</span>
+    <span class="speed-unit">u/s</span>
+    <span class="speed-delta" id="speedDelta"></span>
+  </div>
+  <div class="sync-tag" id="syncVal">SYNC 100%</div>
+  <div class="keys-hud">
+    <span></span><div class="key-cap" id="kW">W</div><span></span>
+    <div class="key-cap" id="kA">A</div><div class="key-cap" id="kS">S</div><div class="key-cap" id="kD">D</div>
+    <div class="key-cap" id="kCrouch">CTRL</div><div class="key-cap wide" id="kJump">SPACE</div>
+  </div>
+</div>
+
+<!-- Bottom-Left Chat & Command Box -->
+<div class="chat-wrap">
+  <div class="chat-log" id="chatLog"></div>
+  <form class="chat-form" id="chatForm">
+    <input id="chatInput" type="text" maxlength="140" autocomplete="off" placeholder="输入发言或指令（如 /r /map 2 /help）...">
+  </form>
+</div>
+
+<!-- Start / Pause Menu Overlay -->
+<div class="menu-overlay" id="menuOverlay">
+  <div class="menu-card">
+    <div class="menu-head">
+      <div>
+        <div class="menu-eyebrow">NMSL.KZ.CI · CS CLASSIC 128-TICK BHOP</div>
+        <h1>经典连跳训练场 · BHOP</h1>
+        <p>Source 128Hz 空中加速物理 · 经典灰橙训练图 · 支持自动连跳与滚轮跳</p>
+      </div>
+      <div class="menu-actions">
+        <button class="btn-ghost" id="restartBtn" type="button">重开 (R)</button>
+        <button class="btn-primary" id="resumeBtn" type="button">进入地图 →</button>
+      </div>
+    </div>
+
+    <div class="section-title">选择地图（点击即切换）</div>
+    <div class="map-grid" id="mapGrid"></div>
+
+    <div class="section-title">操控与物理设置</div>
+    <div class="settings-grid">
+      <div class="setting-box">
+        <div class="setting-row"><span>鼠标灵敏度</span><b id="sensNum">2.2</b></div>
+        <input type="range" id="sensSlider" min="0.4" max="6.0" step="0.1" value="2.2">
+      </div>
+      <div class="setting-box">
+        <div class="setting-row"><span>视野范围 (FOV)</span><b id="fovNum">100</b></div>
+        <input type="range" id="fovSlider" min="80" max="120" step="1" value="100">
+      </div>
+      <div class="setting-box">
+        <div class="setting-row"><span>空中加速 (sv_airaccelerate)</span></div>
+        <select id="aaSelect">
+          <option value="100">100 AA（经典 CS:S 硬核）</option>
+          <option value="150" selected>150 AA（推荐 · 丝滑连跳）</option>
+          <option value="1000">1000 AA（极速轻松转向）</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="toggle-row">
+      <label><input type="checkbox" id="autoToggle" checked> 自动连跳（按住空格即可无损连跳）</label>
+      <label><input type="checkbox" id="vmToggle" checked> 显示手持小刀（F 检视）</label>
+      <label><input type="checkbox" id="muteToggle" checked> 游戏音效</label>
+    </div>
+
+    <div class="guide-box">
+      <b>BHOP 空中加速技巧：</b>离开绿色起点区后自动计时；起跳后<b>松开 W</b>，按住 <kbd>Space</kbd>（或滚动鼠标滚轮）连跳，在空中<b>按 <kbd>A</kbd> 同时平稳向左转视角</b>、<b>按 <kbd>D</kbd> 同时平稳向右转视角</b>即可不断叠加速度！<br>
+      <b>常用快捷键：</b><kbd>R</kbd> 回起点 · <kbd>1</kbd> 练习存点 · <kbd>2</kbd> 读点/回本段 · <kbd>T</kbd> 聊天/指令 · <kbd>F</kbd> 检视小刀 · <kbd>ESC</kbd> 菜单。橙色方块停留过久会回弹至本段起点，蓝色跳板提供强力加速！
+    </div>
+  </div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
 </body>
 </html>
