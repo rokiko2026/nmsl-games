@@ -86,8 +86,9 @@ export class BhopRoom extends DurableObject {
 
   async fetch(request) {
     const url = new URL(request.url);
+    const path = url.pathname.replace(/^\/mp/, '') || '/';
 
-    if (url.pathname === '/info') {
+    if (path === '/info') {
       const sockets = this.getSockets();
       const board = await this.getLeaderboard();
       return Response.json(
@@ -289,12 +290,13 @@ export default {
     }
 
     const url = new URL(request.url);
+    const path = url.pathname.replace(/^\/mp/, '') || '/';
 
-    if (url.pathname === '/health') {
+    if (path === '/health') {
       return Response.json({ ok: true, service: 'nmsl-bhop-mp' }, { headers: corsHeaders() });
     }
 
-    if (url.pathname === '/ws' || url.pathname === '/info') {
+    if (path === '/ws' || path === '/info') {
       const mapId = url.searchParams.get('map') || 'bhop_dev_eazy';
       if (!ALLOWED_MAPS.has(mapId)) {
         return new Response('Unknown map', { status: 400, headers: corsHeaders() });

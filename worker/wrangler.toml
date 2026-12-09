@@ -1,6 +1,11 @@
 name = "nmsl-bhop-mp"
 main = "src/index.js"
 compatibility_date = "2025-05-01"
+workers_dev = true
+
+routes = [
+  { pattern = "nmsl.kz.ci/mp/*", zone_name = "nmsl.kz.ci" }
+]
 
 [durable_objects]
 bindings = [

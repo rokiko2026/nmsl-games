@@ -1,7 +1,9 @@
 import * as THREE from '../vendor/three.module.min.js';
 
-// Live Cloudflare Workers + Durable Objects room server
-export const MP_BASE_URL = 'wss://nmsl-bhop-mp.g7jmvwgwzv.workers.dev';
+// Same-origin Worker Route on nmsl.kz.ci/mp/* (works directly in mainland China without VPN!)
+export const MP_BASE_URL = (typeof location !== 'undefined' && location.hostname === 'nmsl.kz.ci')
+  ? `wss://${location.host}/mp`
+  : 'wss://nmsl.kz.ci/mp';
 
 function makeLabelTexture(lines, opts = {}) {
   const canvas = document.createElement('canvas');

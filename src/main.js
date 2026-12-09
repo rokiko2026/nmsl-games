@@ -4,7 +4,7 @@ import { BhopPhysics, TICK_DT } from './physics.js';
 import { MAPS } from './maps.js';
 import { sfx } from './audio.js';
 import { createKnifeViewmodel } from './viewmodel.js';
-import { MultiplayerClient } from './net.js?v=4';
+import { MultiplayerClient } from './net.js?v=5';
 
 const STORAGE_KEY = 'nmsl_bhop_v1_';
 
