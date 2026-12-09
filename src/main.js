@@ -4,7 +4,8 @@ import { BhopPhysics, TICK_DT } from './physics.js';
 import { MAPS } from './maps.js';
 import { sfx } from './audio.js';
 import { createKnifeViewmodel } from './viewmodel.js';
-import { MultiplayerClient } from './net.js?v=5';
+import { MultiplayerClient } from './net.js?v=7';
+import { GhostRecorder, GhostPlayer, GHOST_HZ } from './ghost.js?v=7';
 
 const STORAGE_KEY = 'nmsl_bhop_v1_';
 
@@ -58,6 +59,7 @@ const settings = loadJSON('settings', {
   airAccel: 150,
   viewmodel: true,
   hidePlayers: false,
+  showGhost: true,
   muted: false,
   touchMode: isCoarsePointer,
   nick: randomNick(),
@@ -65,6 +67,7 @@ const settings = loadJSON('settings', {
 });
 if (typeof settings.touchMode !== 'boolean') settings.touchMode = isCoarsePointer;
 if (typeof settings.hidePlayers !== 'boolean') settings.hidePlayers = false;
+if (typeof settings.showGhost !== 'boolean') settings.showGhost = true;
 if (!settings.nick || settings.nick === 'Player') {
   settings.nick = randomNick();
   saveJSON('settings', settings);
@@ -93,7 +96,9 @@ const menuNetStatus = document.getElementById('menuNetStatus');
 const nickInput = document.getElementById('nickInput');
 const nickSaveBtn = document.getElementById('nickSaveBtn');
 const hidePlayersToggle = document.getElementById('hidePlayersToggle');
+const ghostToggle = document.getElementById('ghostToggle');
 const wrTitle = document.getElementById('wrTitle');
+const wrGhostStatus = document.getElementById('wrGhostStatus');
 const wrList = document.getElementById('wrList');
 const speedVal = document.getElementById('speedVal');
 const speedDelta = document.getElementById('speedDelta');
@@ -179,6 +184,10 @@ const materials = createMaterials();
 const viewmodel = createKnifeViewmodel();
 viewmodel.group.visible = settings.viewmodel;
 camera.add(viewmodel.group);
+
+const ghostRecorder = new GhostRecorder();
+const ghostPlayer = new GhostPlayer(scene);
+ghostPlayer.setEnabled(settings.showGhost);
 
 // Physics & runtime state
 const physics = new BhopPhysics({
@@ -330,9 +339,40 @@ const mp = new MultiplayerClient(scene, {
   },
   onLeaderboard(board) {
     renderLeaderboard(board);
+  },
+  onWrGhostUpdated(msg) {
+    if (currentMap) {
+      loadGhostForMap(currentMap.id, false).then(() => {
+        addChat(`[幽灵] 全服第一回放已更新：${msg.nick} (${formatTime(msg.time)})`, 'pb');
+      });
+    }
   }
 });
 mp.setHidden(settings.hidePlayers);
+
+async function loadGhostForMap(mapId, announce = false) {
+  wrGhostStatus.textContent = '幽灵加载中...';
+  const serverGhost = await mp.fetchWrGhost(mapId);
+  // Guard against rapid map switch
+  if (!currentMap || currentMap.id !== mapId) return;
+
+  if (serverGhost && ghostPlayer.load(serverGhost, 'WR')) {
+    wrGhostStatus.textContent = `★ WR 回放：${serverGhost.nick} (${formatTime(serverGhost.time)})`;
+    if (announce) {
+      addChat(`[幽灵] 已加载全服第一回放：${serverGhost.nick} (${formatTime(serverGhost.time)})，按 G 可开关。`, 'info');
+    }
+    return;
+  }
+
+  const localPbGhost = loadJSON('pb_ghost_' + mapId, null);
+  if (localPbGhost && ghostPlayer.load(localPbGhost, 'PB')) {
+    wrGhostStatus.textContent = `★ 本地 PB 回放：${formatTime(localPbGhost.time)}`;
+    return;
+  }
+
+  ghostPlayer.clear();
+  wrGhostStatus.textContent = '暂无回放（通关即录制）';
+}
 
 function showBanner(text, color = '#fbbf24', duration = 1.6) {
   bannerEl.textContent = text;
@@ -355,6 +395,7 @@ function spawnAt(stageNum, resetTimer = false) {
     inStartZone = true;
     practiceCP = null;
     physics.resetRunMetrics();
+    ghostRecorder.clear();
   }
   updateHudStatic();
 }
@@ -413,7 +454,9 @@ function loadMap(index, announce = true) {
   spawnAt(1, true);
   renderMapCards();
   renderLeaderboard([]);
+  ghostPlayer.clear();
   mp.connect(currentMap.id, settings.nick);
+  loadGhostForMap(currentMap.id, announce);
 
   if (announce) {
     addChat(`[系统] 已加载地图 ${currentMap.name}（${currentMap.label} · ${currentMap.tier}）`, 'info');
@@ -464,6 +507,7 @@ function syncMenuControls() {
   touchToggle.checked = settings.touchMode;
   autoToggle.checked = settings.autoBhop;
   hidePlayersToggle.checked = settings.hidePlayers;
+  ghostToggle.checked = settings.showGhost;
   vmToggle.checked = settings.viewmodel;
   muteToggle.checked = !settings.muted;
   aaSelect.value = String(settings.airAccel);
@@ -475,6 +519,12 @@ function syncMenuControls() {
 hidePlayersToggle.addEventListener('change', () => {
   settings.hidePlayers = hidePlayersToggle.checked;
   mp.setHidden(settings.hidePlayers);
+  persistSettings();
+});
+
+ghostToggle.addEventListener('change', () => {
+  settings.showGhost = ghostToggle.checked;
+  ghostPlayer.setEnabled(settings.showGhost);
   persistSettings();
 });
 
@@ -718,6 +768,12 @@ function handleCommand(raw) {
     persistSettings();
     syncMenuControls();
     addChat(`[系统] 其他玩家已${settings.hidePlayers ? '隐藏' : '显示'}。`, 'sys');
+  } else if (cmd === 'ghost') {
+    settings.showGhost = !settings.showGhost;
+    ghostPlayer.setEnabled(settings.showGhost);
+    persistSettings();
+    syncMenuControls();
+    addChat(`[幽灵] 全服第一回放已${settings.showGhost ? '开启' : '关闭'}。`, 'sys');
   } else if (cmd === 'vm') {
     settings.viewmodel = !settings.viewmodel;
     viewmodel.group.visible = settings.viewmodel;
@@ -725,7 +781,7 @@ function handleCommand(raw) {
     syncMenuControls();
     addChat(`[系统] 手持小刀已${settings.viewmodel ? '显示' : '隐藏'}。`, 'sys');
   } else if (cmd === 'help') {
-    addChat('[指令] /r 重开 · /cp 存点 · /tp 读点 · /map 1|2|3 切图 · /hide 隐藏他人 · /nick 改名 · /auto 自动连跳 · /aa 加速 · /fov 视角 · /sens 灵敏度', 'info');
+    addChat('[指令] /r 重开 · /cp 存点 · /tp 读点 · /map 1|2|3 切图 · /ghost 幽灵回放 · /hide 隐藏他人 · /nick 改名 · /auto · /aa · /fov · /sens', 'info');
   } else {
     addChat(`[系统] 未知指令 /${cmd}，输入 /help 查看帮助。`, 'warn');
   }
@@ -738,6 +794,7 @@ function savePracticeCP() {
   }
   practiceCP = { x: physics.x, y: physics.y + 1, z: physics.z, yaw: physics.yaw };
   runState = 'practice';
+  ghostRecorder.clear();
   sfx.stage();
   addChat('[练习] 已保存自定义存点（练习模式不计入正式 PB，按 R 重开）。', 'sys');
 }
@@ -1061,6 +1118,14 @@ document.addEventListener('keydown', (e) => {
     sfx.inspect();
     return;
   }
+  if (code === 'KeyG') {
+    settings.showGhost = !settings.showGhost;
+    ghostPlayer.setEnabled(settings.showGhost);
+    persistSettings();
+    syncMenuControls();
+    showBanner(settings.showGhost ? '已开启 WR 幽灵回放' : '已关闭 WR 幽灵回放', '#fbbf24', 0.9);
+    return;
+  }
   if (code === 'KeyH') {
     settings.hidePlayers = !settings.hidePlayers;
     mp.setHidden(settings.hidePlayers);
@@ -1157,6 +1222,7 @@ function checkZones() {
       currentStage = 1;
       practiceCP = null;
       physics.resetRunMetrics();
+      ghostRecorder.clear();
       updateHudStatic();
     }
     inStartZone = true;
@@ -1172,6 +1238,14 @@ function checkZones() {
     runState = 'running';
     runTime = 0;
     physics.resetRunMetrics();
+    ghostRecorder.start({
+      x: physics.x,
+      y: physics.y,
+      z: physics.z,
+      yaw: physics.yaw,
+      speed: physics.getHorizSpeed(),
+      crouching: physics.crouching
+    });
     sfx.startRun();
   }
 
@@ -1199,7 +1273,40 @@ function checkZones() {
     renderMapCards();
 
     sfx.finish(isPB);
+    const recordedFrames = ghostRecorder.finish({
+      x: physics.x,
+      y: physics.y,
+      z: physics.z,
+      yaw: physics.yaw,
+      speed: physics.getHorizSpeed(),
+      crouching: physics.crouching
+    });
+    const ghostPayload = {
+      nick: settings.nick,
+      time: runTime,
+      maxSpeed: Math.round(physics.maxSpeed),
+      jumps: physics.jumps,
+      sync: physics.getSyncPercent(),
+      hz: GHOST_HZ,
+      frames: recordedFrames
+    };
+    if (isPB && recordedFrames.length >= 12) {
+      saveJSON('pb_ghost_' + currentMap.id, ghostPayload);
+      if (!ghostPlayer.data || ghostPlayer.data.source === 'PB') {
+        ghostPlayer.load(ghostPayload, 'PB');
+        wrGhostStatus.textContent = `★ 本地 PB 回放：${formatTime(runTime)}`;
+      }
+    }
     mp.sendFinish(runTime, physics.maxSpeed, physics.jumps, physics.getSyncPercent());
+    if (recordedFrames.length >= 12) {
+      const mapIdAtFinish = currentMap.id;
+      mp.uploadWrGhost(mapIdAtFinish, ghostPayload).then((res) => {
+        if (res && res.saved && currentMap.id === mapIdAtFinish) {
+          ghostPlayer.load(ghostPayload, 'WR');
+          wrGhostStatus.textContent = `★ WR 回放：${settings.nick} (${formatTime(runTime)})`;
+        }
+      });
+    }
     const timeStr = formatTime(runTime);
     const msg = isPB
       ? `新纪录！${timeStr} · 极速 ${Math.round(physics.maxSpeed)} u/s`
@@ -1275,7 +1382,17 @@ function tickFrame(now) {
       );
       jumpPressedQueued = false;
 
-      if (runState === 'running') runTime += TICK_DT;
+      if (runState === 'running') {
+        runTime += TICK_DT;
+        ghostRecorder.sample(TICK_DT, {
+          x: physics.x,
+          y: physics.y,
+          z: physics.z,
+          yaw: physics.yaw,
+          speed: physics.getHorizSpeed(),
+          crouching: physics.crouching
+        });
+      }
       checkZones();
 
       accumulator -= TICK_DT;
@@ -1327,6 +1444,9 @@ function tickFrame(now) {
     yawDelta: tickYawDelta,
     sideMove: sideInput
   });
+
+  // Update WR Ghost playback
+  ghostPlayer.update(frameDt);
 
   // Update multiplayer sync & smooth remote player interpolation
   mp.update(frameDt, {

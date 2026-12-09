@@ -288,6 +288,40 @@ export class MultiplayerClient {
     return this.send({ type: 'finish', time, maxSpeed, jumps, sync });
   }
 
+  getHttpBase() {
+    if (!MP_BASE_URL) return '';
+    return MP_BASE_URL.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
+  }
+
+  async fetchWrGhost(mapId) {
+    const base = this.getHttpBase();
+    if (!base) return null;
+    try {
+      const res = await fetch(`${base}/ghost?map=${encodeURIComponent(mapId)}`, { cache: 'no-store' });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data && data.ghost ? data.ghost : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async uploadWrGhost(mapId, payload) {
+    const base = this.getHttpBase();
+    if (!base) return { ok: false, saved: false };
+    try {
+      const res = await fetch(`${base}/ghost?map=${encodeURIComponent(mapId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) return { ok: false, saved: false };
+      return await res.json();
+    } catch {
+      return { ok: false, saved: false };
+    }
+  }
+
   upsertAvatar(info) {
     if (!info.id || info.id === this.myId) return null;
     let av = this.avatars.get(info.id);
@@ -411,6 +445,11 @@ export class MultiplayerClient {
       if (msg.id !== this.myId && this.cb.onRemoteFinish) {
         this.cb.onRemoteFinish(msg);
       }
+      return;
+    }
+
+    if (msg.type === 'wr_ghost_updated') {
+      if (this.cb.onWrGhostUpdated) this.cb.onWrGhostUpdated(msg);
       return;
     }
 

@@ -18,7 +18,7 @@ function cleanChat(raw) {
 function corsHeaders() {
   return {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type'
   };
 }
@@ -95,6 +95,61 @@ export class BhopRoom extends DurableObject {
         { online: sockets.length, leaderboard: board },
         { headers: corsHeaders() }
       );
+    }
+
+    if (path === '/ghost') {
+      if (request.method === 'GET') {
+        const ghost = await this.ctx.storage.get('wr_ghost');
+        return Response.json({ ghost: ghost || null }, { headers: corsHeaders() });
+      }
+      if (request.method === 'POST') {
+        const rawText = await request.text();
+        if (rawText.length > 120000) {
+          return Response.json({ ok: false, error: 'Replay too large' }, { status: 413, headers: corsHeaders() });
+        }
+        let data;
+        try { data = JSON.parse(rawText); } catch {
+          return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400, headers: corsHeaders() });
+        }
+        const time = Number(data.time);
+        const hz = Math.max(10, Math.min(30, Math.round(Number(data.hz) || 20)));
+        const frames = Array.isArray(data.frames) ? data.frames : null;
+        if (!Number.isFinite(time) || time < 3 || time > 600 || !frames || frames.length < 12 || frames.length > 24000 || frames.length % 6 !== 0) {
+          return Response.json({ ok: false, error: 'Invalid replay payload' }, { status: 400, headers: corsHeaders() });
+        }
+        // Sanitize numbers
+        const cleanFrames = new Array(frames.length);
+        for (let i = 0; i < frames.length; i++) {
+          const v = Number(frames[i]);
+          if (!Number.isFinite(v)) {
+            return Response.json({ ok: false, error: 'NaN in frames' }, { status: 400, headers: corsHeaders() });
+          }
+          cleanFrames[i] = v;
+        }
+        const existing = await this.ctx.storage.get('wr_ghost');
+        const board = await this.getLeaderboard();
+        const wrTime = board.length > 0 ? board[0].time : Infinity;
+        const existingTime = existing && Number.isFinite(existing.time) ? existing.time : Infinity;
+
+        // Accept if no WR ghost exists yet or this run matches/beats WR
+        if (!existing || time <= Math.min(wrTime, existingTime) + 0.05) {
+          const ghost = {
+            nick: cleanNick(data.nick),
+            time,
+            maxSpeed: Math.round(Number(data.maxSpeed) || 0),
+            jumps: Math.round(Number(data.jumps) || 0),
+            sync: Math.round(Number(data.sync) || 0),
+            hz,
+            frames: cleanFrames,
+            at: Date.now()
+          };
+          await this.ctx.storage.put('wr_ghost', ghost);
+          this.broadcast({ type: 'wr_ghost_updated', nick: ghost.nick, time: ghost.time });
+          return Response.json({ ok: true, saved: true }, { headers: corsHeaders() });
+        }
+        return Response.json({ ok: true, saved: false }, { headers: corsHeaders() });
+      }
+      return new Response('Method Not Allowed', { status: 405, headers: corsHeaders() });
     }
 
     if (request.headers.get('Upgrade') !== 'websocket') {
@@ -296,7 +351,7 @@ export default {
       return Response.json({ ok: true, service: 'nmsl-bhop-mp' }, { headers: corsHeaders() });
     }
 
-    if (path === '/ws' || path === '/info') {
+    if (path === '/ws' || path === '/info' || path === '/ghost') {
       const mapId = url.searchParams.get('map') || 'bhop_dev_eazy';
       if (!ALLOWED_MAPS.has(mapId)) {
         return new Response('Unknown map', { status: 400, headers: corsHeaders() });
