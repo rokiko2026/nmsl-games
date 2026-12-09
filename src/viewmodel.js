@@ -3,8 +3,8 @@ import * as THREE from '../vendor/three.module.min.js';
 // Minimalist, crisp CS-style tactical knife viewmodel attached to the FPS camera
 export function createKnifeViewmodel() {
   const root = new THREE.Group();
-  root.position.set(11, -10.5, -18);
-  root.rotation.set(0.18, -0.42, 0.12);
+  root.position.set(10.5, -9.5, -17);
+  root.rotation.set(0.22, -0.78, 0.25);
 
   const knife = new THREE.Group();
   root.add(knife);
@@ -98,7 +98,7 @@ export function createKnifeViewmodel() {
       const bx = Math.cos(bobPhase) * bobAmp * 0.7;
       const by = Math.abs(Math.sin(bobPhase)) * bobAmp * 0.65;
 
-      root.position.set(11 + swayX + bx, -10.5 + swayY - by, -18);
+      root.position.set(10.5 + swayX + bx, -9.5 + swayY - by, -17);
 
       if (inspectTimer > 0) {
         inspectTimer = Math.max(0, inspectTimer - dt);

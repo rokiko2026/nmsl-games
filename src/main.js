@@ -349,7 +349,12 @@ function lockPointer() {
   if (chatOpen) closeChat();
   menuOverlay.classList.add('hidden');
   if (renderer.domElement.requestPointerLock) {
-    renderer.domElement.requestPointerLock();
+    try {
+      const res = renderer.domElement.requestPointerLock();
+      if (res && typeof res.catch === 'function') res.catch(() => {});
+    } catch {
+      // Ignore pointer lock rejection in embedded frames
+    }
   }
 }
 
