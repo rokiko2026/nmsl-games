@@ -2,8 +2,8 @@ import * as THREE from '../vendor/three.module.min.js';
 import { createMaterials, createTiledBoxGeometry, createSkyDome } from './textures.js';
 import { BhopPhysics, TICK_DT } from './physics.js';
 import { MAPS } from './maps.js';
-import { sfx } from './audio.js';
-import { createKnifeViewmodel } from './viewmodel.js';
+import { sfx } from './audio.js?v=8';
+import { createKnifeViewmodel, KNIFE_SKINS } from './viewmodel.js?v=8';
 import { MultiplayerClient } from './net.js?v=7';
 import { GhostRecorder, GhostPlayer, GHOST_HZ } from './ghost.js?v=7';
 
@@ -58,6 +58,7 @@ const settings = loadJSON('settings', {
   autoBhop: true,
   airAccel: 150,
   viewmodel: true,
+  knifeSkin: 'fade',
   hidePlayers: false,
   showGhost: true,
   muted: false,
@@ -68,6 +69,7 @@ const settings = loadJSON('settings', {
 if (typeof settings.touchMode !== 'boolean') settings.touchMode = isCoarsePointer;
 if (typeof settings.hidePlayers !== 'boolean') settings.hidePlayers = false;
 if (typeof settings.showGhost !== 'boolean') settings.showGhost = true;
+if (!KNIFE_SKINS[settings.knifeSkin]) settings.knifeSkin = 'fade';
 if (!settings.nick || settings.nick === 'Player') {
   settings.nick = randomNick();
   saveJSON('settings', settings);
@@ -120,6 +122,7 @@ const fovNum = document.getElementById('fovNum');
 const touchToggle = document.getElementById('touchToggle');
 const autoToggle = document.getElementById('autoToggle');
 const vmToggle = document.getElementById('vmToggle');
+const knifeSkinSelect = document.getElementById('knifeSkinSelect');
 const muteToggle = document.getElementById('muteToggle');
 const aaSelect = document.getElementById('aaSelect');
 
@@ -181,7 +184,7 @@ scene.add(fillLight);
 scene.add(createSkyDome());
 
 const materials = createMaterials();
-const viewmodel = createKnifeViewmodel();
+const viewmodel = createKnifeViewmodel(settings.knifeSkin);
 viewmodel.group.visible = settings.viewmodel;
 camera.add(viewmodel.group);
 
@@ -509,6 +512,7 @@ function syncMenuControls() {
   hidePlayersToggle.checked = settings.hidePlayers;
   ghostToggle.checked = settings.showGhost;
   vmToggle.checked = settings.viewmodel;
+  knifeSkinSelect.value = settings.knifeSkin;
   muteToggle.checked = !settings.muted;
   aaSelect.value = String(settings.airAccel);
   nickInput.value = settings.nick;
@@ -575,6 +579,13 @@ autoToggle.addEventListener('change', () => {
 vmToggle.addEventListener('change', () => {
   settings.viewmodel = vmToggle.checked;
   viewmodel.group.visible = settings.viewmodel;
+  persistSettings();
+});
+
+knifeSkinSelect.addEventListener('change', () => {
+  settings.knifeSkin = knifeSkinSelect.value;
+  viewmodel.setSkin(settings.knifeSkin);
+  sfx.butterflyClick(1.1);
   persistSettings();
 });
 
@@ -779,9 +790,20 @@ function handleCommand(raw) {
     viewmodel.group.visible = settings.viewmodel;
     persistSettings();
     syncMenuControls();
-    addChat(`[系统] 手持小刀已${settings.viewmodel ? '显示' : '隐藏'}。`, 'sys');
+    addChat(`[系统] 蝴蝶刀已${settings.viewmodel ? '显示' : '隐藏'}。`, 'sys');
+  } else if (cmd === 'knife') {
+    const keys = Object.keys(KNIFE_SKINS);
+    const nextKey = arg && KNIFE_SKINS[arg.toLowerCase()]
+      ? arg.toLowerCase()
+      : keys[(keys.indexOf(settings.knifeSkin) + 1) % keys.length];
+    settings.knifeSkin = nextKey;
+    viewmodel.setSkin(nextKey);
+    sfx.butterflyClick(1.12);
+    persistSettings();
+    syncMenuControls();
+    addChat(`[涂装] 蝴蝶刀已切换为 ${KNIFE_SKINS[nextKey].name}。`, 'info');
   } else if (cmd === 'help') {
-    addChat('[指令] /r 重开 · /cp 存点 · /tp 读点 · /map 1|2|3 切图 · /ghost 幽灵回放 · /hide 隐藏他人 · /nick 改名 · /auto · /aa · /fov · /sens', 'info');
+    addChat('[指令] /r 重开 · /cp 存点 · /tp 读点 · /map 1|2|3 切图 · /knife 换刀皮 · /ghost 幽灵回放 · /hide 隐藏他人 · /nick 改名', 'info');
   } else {
     addChat(`[系统] 未知指令 /${cmd}，输入 /help 查看帮助。`, 'warn');
   }
@@ -979,8 +1001,8 @@ tCrouchBtn.addEventListener('click', (e) => {
 
 tInspectBtn.addEventListener('click', (e) => {
   e.stopPropagation();
-  viewmodel.triggerInspect();
-  sfx.inspect();
+  const variant = viewmodel.triggerInspect();
+  sfx.butterflyTrick(variant);
 });
 
 tMenuBtn.addEventListener('click', (e) => {
@@ -1114,8 +1136,8 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (code === 'KeyF') {
-    viewmodel.triggerInspect();
-    sfx.inspect();
+    const variant = viewmodel.triggerInspect();
+    sfx.butterflyTrick(variant);
     return;
   }
   if (code === 'KeyG') {

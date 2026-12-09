@@ -816,8 +816,8 @@
 
   .settings-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
   }
 
   .setting-box {
@@ -1098,6 +1098,15 @@
           <option value="1000">1000 AA（极速轻松转向）</option>
         </select>
       </div>
+      <div class="setting-box">
+        <div class="setting-row"><span>特效蝴蝶刀涂装</span></div>
+        <select id="knifeSkinSelect">
+          <option value="fade" selected>幻彩渐变 · Fade</option>
+          <option value="sapphire">蓝宝石多普勒 · Sapphire</option>
+          <option value="ruby">炽焰红宝石 · Ruby</option>
+          <option value="emerald">伽马绿宝石 · Emerald</option>
+        </select>
+      </div>
     </div>
 
     <div class="toggle-row">
@@ -1105,7 +1114,7 @@
       <label><input type="checkbox" id="autoToggle" checked> 自动连跳（按住空格/跳跃键连跳）</label>
       <label><input type="checkbox" id="ghostToggle" checked> 全服第一幽灵回放 (G)</label>
       <label><input type="checkbox" id="hidePlayersToggle"> 隐藏其他玩家 (H)</label>
-      <label><input type="checkbox" id="vmToggle" checked> 显示手持小刀（F / 转刀）</label>
+      <label><input type="checkbox" id="vmToggle" checked> 显示特效蝴蝶刀（F 花式转刀）</label>
       <label><input type="checkbox" id="muteToggle" checked> 游戏音效</label>
     </div>
 
@@ -1133,6 +1142,6 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=7"></script>
+<script type="module" src="./src/main.js?v=8"></script>
 </body>
 </html>

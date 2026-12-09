@@ -106,8 +106,77 @@ class SoundEngine {
   }
 
   inspect() {
-    this.tone(1100, 0.035, 'triangle', 0.045, 1600);
-    setTimeout(() => this.tone(1400, 0.04, 'sine', 0.04, 900), 80);
+    this.butterflyTrick(0);
+  }
+
+  butterflyClick(pitch = 1.0) {
+    const c = this.ensureCtx();
+    if (!c) return;
+    // Crisp metallic tang/latch clack + steel harmonic
+    this.tone(1850 * pitch, 0.032, 'triangle', 0.065, 920 * pitch);
+    this.tone(3400 * pitch, 0.025, 'sine', 0.035, 2200 * pitch);
+    this.noise(0.022, 0.045, 4200);
+  }
+
+  butterflyWhoosh(pitch = 1.0, dur = 0.16) {
+    const c = this.ensureCtx();
+    if (!c) return;
+    const now = c.currentTime;
+    const count = Math.max(1, Math.floor(c.sampleRate * dur));
+    const buf = c.createBuffer(1, count, c.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < count; i++) {
+      const env = Math.sin((i / count) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = c.createBufferSource();
+    src.buffer = buf;
+    const flt = c.createBiquadFilter();
+    flt.type = 'bandpass';
+    flt.Q.setValueAtTime(2.6, now);
+    flt.frequency.setValueAtTime(520 * pitch, now);
+    flt.frequency.exponentialRampToValueAtTime(1650 * pitch, now + dur * 0.55);
+    flt.frequency.exponentialRampToValueAtTime(420 * pitch, now + dur);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.06, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(flt);
+    flt.connect(g);
+    g.connect(c.destination);
+    src.start(now);
+  }
+
+  butterflyTrick(variant = 0) {
+    if (variant === 0) {
+      // Twirl + high-speed chaplin spin + lock snap
+      this.butterflyClick(1.0);
+      setTimeout(() => this.butterflyWhoosh(1.05, 0.22), 90);
+      setTimeout(() => this.butterflyClick(1.18), 240);
+      setTimeout(() => this.butterflyWhoosh(1.25, 0.22), 520);
+      setTimeout(() => this.butterflyWhoosh(1.42, 0.20), 780);
+      setTimeout(() => this.butterflyWhoosh(1.32, 0.18), 1030);
+      setTimeout(() => this.butterflyClick(0.92), 1340);
+      setTimeout(() => this.butterflyClick(1.12), 1460);
+    } else if (variant === 1) {
+      // Double scissor + aerial flip toss + palm catch
+      this.butterflyClick(1.05);
+      setTimeout(() => this.butterflyClick(1.22), 130);
+      setTimeout(() => this.butterflyWhoosh(1.15, 0.18), 260);
+      setTimeout(() => this.butterflyWhoosh(1.5, 0.28), 490);
+      setTimeout(() => this.butterflyWhoosh(1.35, 0.24), 790);
+      setTimeout(() => this.butterflyClick(0.88), 1180);
+      setTimeout(() => this.butterflyClick(1.15), 1520);
+    } else {
+      // Rapid hyper-fanning flourish + diagonal twirl + whip lock
+      this.butterflyClick(1.1);
+      setTimeout(() => this.butterflyWhoosh(1.35, 0.14), 80);
+      setTimeout(() => this.butterflyWhoosh(1.5, 0.14), 240);
+      setTimeout(() => this.butterflyWhoosh(1.4, 0.16), 410);
+      setTimeout(() => this.butterflyClick(1.28), 580);
+      setTimeout(() => this.butterflyWhoosh(1.25, 0.24), 720);
+      setTimeout(() => this.butterflyWhoosh(1.45, 0.20), 980);
+      setTimeout(() => this.butterflyClick(0.96), 1360);
+    }
   }
 }
 
