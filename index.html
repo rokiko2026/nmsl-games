@@ -151,6 +151,13 @@
   .pill.phase {
     color: var(--orange);
   }
+  .pill.online {
+    color: var(--green);
+    border-color: rgba(52, 211, 153, 0.35);
+  }
+  .pill.offline {
+    color: #94a3b8;
+  }
 
   /* Center event banner */
   .center-banner {
@@ -302,6 +309,7 @@
   .chat-line.pb { color: #fde047; font-weight: 700; }
   .chat-line.warn { color: #fda4af; }
   .chat-line.player { color: #ffffff; }
+  .chat-line .chat-nick { font-weight: 700; margin-right: 4px; }
 
   .chat-form {
     display: none;
@@ -826,6 +834,66 @@
     font-size: 12px;
   }
 
+  .nick-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 12px;
+    flex-wrap: wrap;
+  }
+
+  .nick-row label {
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  .nick-row input[type="text"] {
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: #161c26;
+    color: #fff;
+    font-size: 13px;
+    width: 170px;
+    outline: none;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .nick-row input[type="text"]:focus { border-color: var(--orange); }
+
+  .wr-box {
+    margin-top: 14px;
+    padding: 11px 14px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .wr-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--gold);
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+
+  .wr-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    color: #cbd5e1;
+  }
+
+  .wr-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
   .toggle-row {
     display: flex;
     flex-wrap: wrap;
@@ -907,7 +975,7 @@
 <!-- Top-Right Mode Badges (Desktop) -->
 <div class="top-right">
   <div class="pill" id="hudStatusPill">AUTO · 150AA · 128T</div>
-  <div class="pill phase">单人训练（阶段 1 · 联机待接入）</div>
+  <div class="pill offline" id="hudNetPill">○ 联机准备中</div>
 </div>
 
 <!-- Center Notification Banner -->
@@ -1019,17 +1087,35 @@
     <div class="toggle-row">
       <label><input type="checkbox" id="touchToggle"> 触屏操控模式（手机/平板自动开启）</label>
       <label><input type="checkbox" id="autoToggle" checked> 自动连跳（按住空格/跳跃键连跳）</label>
+      <label><input type="checkbox" id="hidePlayersToggle"> 隐藏其他玩家 (H)</label>
       <label><input type="checkbox" id="vmToggle" checked> 显示手持小刀（F / 转刀）</label>
       <label><input type="checkbox" id="muteToggle" checked> 游戏音效</label>
     </div>
 
+    <div class="nick-row">
+      <label for="nickInput">联机昵称：</label>
+      <input type="text" id="nickInput" maxlength="16" placeholder="输入昵称">
+      <button class="btn-ghost" id="nickSaveBtn" type="button" style="padding: 6px 12px; font-size: 12px;">保存昵称</button>
+      <span id="menuNetStatus" style="font-size: 12px; color: var(--muted);"></span>
+    </div>
+
+    <div class="wr-box" id="wrBox">
+      <div class="wr-head">
+        <span id="wrTitle">全服最快通关榜 (WR)</span>
+        <span style="color: var(--muted); font-weight: 500;">Top 5</span>
+      </div>
+      <div class="wr-list" id="wrList">
+        <div style="color: var(--muted);">暂无通关记录，成为第一个创造 WR 的玩家！</div>
+      </div>
+    </div>
+
     <div class="guide-box">
-      <b>电脑操作：</b>离开绿区自动计时；起跳后松开 W，按住 <kbd>Space</kbd>（或滚轮）连跳，空中按 <kbd>A</kbd>+左转、<kbd>D</kbd>+右转叠加速度。<kbd>R</kbd> 重开 · <kbd>1</kbd>/<kbd>2</kbd> 存读点 · <kbd>T</kbd> 聊天 · <kbd>F</kbd> 转刀。<br>
+      <b>电脑操作：</b>离开绿区自动计时；起跳后松开 W，按住 <kbd>Space</kbd>（或滚轮）连跳，空中按 <kbd>A</kbd>+左转、<kbd>D</kbd>+右转叠加速度。<kbd>R</kbd> 重开 · <kbd>1</kbd>/<kbd>2</kbd> 存读点 · <kbd>T</kbd> 公屏发言 · <kbd>H</kbd> 隐藏他人 · <kbd>F</kbd> 转刀。<br>
       <b>手机操作：</b>左手摇杆控制方向（推左/推右空中加速），右手空白区滑动转向；可开启<b>「连跳锁」</b>解放右手专心甩视角，或<b>按住「跳跃」键同时滑动</b>实现边跳边转！
     </div>
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=2"></script>
+<script type="module" src="./src/main.js?v=4"></script>
 </body>
 </html>

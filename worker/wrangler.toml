@@ -1,0 +1,12 @@
+name = "nmsl-bhop-mp"
+main = "src/index.js"
+compatibility_date = "2025-05-01"
+
+[durable_objects]
+bindings = [
+  { name = "BHOP_ROOM", class_name = "BhopRoom" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BhopRoom"]

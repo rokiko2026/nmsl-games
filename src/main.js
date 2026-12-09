@@ -4,6 +4,7 @@ import { BhopPhysics, TICK_DT } from './physics.js';
 import { MAPS } from './maps.js';
 import { sfx } from './audio.js';
 import { createKnifeViewmodel } from './viewmodel.js';
+import { MultiplayerClient } from './net.js?v=4';
 
 const STORAGE_KEY = 'nmsl_bhop_v1_';
 
@@ -45,6 +46,10 @@ const isCoarsePointer = Boolean(
   ('ontouchstart' in window && Math.min(window.innerWidth, window.innerHeight) <= 960)
 );
 
+function randomNick() {
+  return 'BHopper_' + String(Math.floor(1000 + Math.random() * 9000));
+}
+
 // Persistent player settings & records
 const settings = loadJSON('settings', {
   sens: 2.2,
@@ -52,12 +57,18 @@ const settings = loadJSON('settings', {
   autoBhop: true,
   airAccel: 150,
   viewmodel: true,
+  hidePlayers: false,
   muted: false,
   touchMode: isCoarsePointer,
-  nick: 'Player',
+  nick: randomNick(),
   mapIndex: 0
 });
 if (typeof settings.touchMode !== 'boolean') settings.touchMode = isCoarsePointer;
+if (typeof settings.hidePlayers !== 'boolean') settings.hidePlayers = false;
+if (!settings.nick || settings.nick === 'Player') {
+  settings.nick = randomNick();
+  saveJSON('settings', settings);
+}
 
 const records = loadJSON('records', {}); // { [mapId]: { bestTime, bestMaxSpeed, clears } }
 
@@ -77,6 +88,13 @@ const hudTimer = document.getElementById('hudTimer');
 const hudPb = document.getElementById('hudPb');
 const hudJumps = document.getElementById('hudJumps');
 const hudStatusPill = document.getElementById('hudStatusPill');
+const hudNetPill = document.getElementById('hudNetPill');
+const menuNetStatus = document.getElementById('menuNetStatus');
+const nickInput = document.getElementById('nickInput');
+const nickSaveBtn = document.getElementById('nickSaveBtn');
+const hidePlayersToggle = document.getElementById('hidePlayersToggle');
+const wrTitle = document.getElementById('wrTitle');
+const wrList = document.getElementById('wrList');
 const speedVal = document.getElementById('speedVal');
 const speedDelta = document.getElementById('speedDelta');
 const syncVal = document.getElementById('syncVal');
@@ -217,7 +235,7 @@ function applyTouchMode() {
   }
 }
 
-// Chat system (local + command parser, ready for Stage 2 WebSocket integration)
+// Chat system (multiplayer live chat + local commands)
 function addChat(text, cls = 'sys') {
   const line = document.createElement('div');
   line.className = `chat-line ${cls}`;
@@ -228,6 +246,89 @@ function addChat(text, cls = 'sys') {
   }
   chatLog.scrollTop = chatLog.scrollHeight;
 }
+
+function addPlayerChat(nick, color, text, isHistory = false) {
+  const line = document.createElement('div');
+  line.className = 'chat-line player';
+  if (isHistory) line.style.opacity = '0.72';
+  const nameSpan = document.createElement('span');
+  nameSpan.className = 'chat-nick';
+  nameSpan.style.color = color || '#38bdf8';
+  nameSpan.textContent = `${nick}:`;
+  const msgSpan = document.createElement('span');
+  msgSpan.textContent = text;
+  line.appendChild(nameSpan);
+  line.appendChild(msgSpan);
+  chatLog.appendChild(line);
+  while (chatLog.children.length > 40) {
+    chatLog.removeChild(chatLog.firstChild);
+  }
+  chatLog.scrollTop = chatLog.scrollHeight;
+}
+
+function renderLeaderboard(board) {
+  wrTitle.textContent = `${currentMap.name} 全服最快榜 (WR)`;
+  wrList.innerHTML = '';
+  if (!board || board.length === 0) {
+    const empty = document.createElement('div');
+    empty.style.color = 'var(--muted)';
+    empty.textContent = '暂无通关记录，成为第一个创造 WR 的玩家！';
+    wrList.appendChild(empty);
+    return;
+  }
+  board.slice(0, 5).forEach((item, idx) => {
+    const row = document.createElement('div');
+    row.className = 'wr-row';
+    const left = document.createElement('span');
+    left.textContent = `#${idx + 1} ${item.nick}`;
+    if (idx === 0) left.style.color = '#fbbf24';
+    const right = document.createElement('span');
+    right.textContent = `${formatTime(item.time)} · ${item.maxSpeed || 0} u/s`;
+    row.appendChild(left);
+    row.appendChild(right);
+    wrList.appendChild(row);
+  });
+}
+
+// Multiplayer WebSocket client
+const mp = new MultiplayerClient(scene, {
+  onStatus({ connected, online, pingMs, unconfigured }) {
+    if (connected) {
+      const pingStr = pingMs ? ` · ${pingMs}ms` : '';
+      const txt = `● 在线 ${online} 人${pingStr}`;
+      hudNetPill.textContent = txt;
+      hudNetPill.className = 'pill online';
+      menuNetStatus.textContent = txt;
+      menuNetStatus.style.color = '#34d399';
+    } else {
+      const txt = unconfigured ? '○ 单机模式' : '○ 重连中（单机可玩）';
+      hudNetPill.textContent = txt;
+      hudNetPill.className = 'pill offline';
+      menuNetStatus.textContent = txt;
+      menuNetStatus.style.color = '#94a3b8';
+    }
+  },
+  onSystem(text) {
+    addChat(`[房间] ${text}`, 'info');
+  },
+  onWarn(text) {
+    addChat(`[提示] ${text}`, 'warn');
+  },
+  onChat(msg, isHistory) {
+    addPlayerChat(msg.nick, msg.color, msg.text, isHistory);
+  },
+  onRemoteFinish(msg) {
+    const tag = msg.isWR ? ' ★ 新全服纪录 WR!' : '';
+    addChat(`[全服] ${msg.nick} 通关 ${currentMap.name}！用时 ${formatTime(msg.time)} · 极速 ${msg.maxSpeed} u/s${tag}`, msg.isWR ? 'pb' : 'info');
+    if (msg.isWR) {
+      showBanner(`${msg.nick} 刷新全服纪录 ${formatTime(msg.time)}!`, '#fbbf24', 2.4);
+    }
+  },
+  onLeaderboard(board) {
+    renderLeaderboard(board);
+  }
+});
+mp.setHidden(settings.hidePlayers);
 
 function showBanner(text, color = '#fbbf24', duration = 1.6) {
   bannerEl.textContent = text;
@@ -307,6 +408,8 @@ function loadMap(index, announce = true) {
   scene.add(mapGroup);
   spawnAt(1, true);
   renderMapCards();
+  renderLeaderboard([]);
+  mp.connect(currentMap.id, settings.nick);
 
   if (announce) {
     addChat(`[系统] 已加载地图 ${currentMap.name}（${currentMap.label} · ${currentMap.tier}）`, 'info');
@@ -356,12 +459,37 @@ function syncMenuControls() {
   fovNum.textContent = String(settings.fov);
   touchToggle.checked = settings.touchMode;
   autoToggle.checked = settings.autoBhop;
+  hidePlayersToggle.checked = settings.hidePlayers;
   vmToggle.checked = settings.viewmodel;
   muteToggle.checked = !settings.muted;
   aaSelect.value = String(settings.airAccel);
+  nickInput.value = settings.nick;
   applyTouchMode();
   updateHudStatic();
 }
+
+hidePlayersToggle.addEventListener('change', () => {
+  settings.hidePlayers = hidePlayersToggle.checked;
+  mp.setHidden(settings.hidePlayers);
+  persistSettings();
+});
+
+function saveNickFromInput() {
+  const cleaned = nickInput.value.replace(/[\r\n\t<>]/g, '').trim().slice(0, 16);
+  if (!cleaned) return;
+  settings.nick = cleaned;
+  nickInput.value = cleaned;
+  persistSettings();
+  mp.sendNick(cleaned);
+  addChat(`[系统] 昵称已设为 ${cleaned}。`, 'sys');
+}
+nickSaveBtn.addEventListener('click', saveNickFromInput);
+nickInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    saveNickFromInput();
+  }
+});
 
 touchToggle.addEventListener('change', () => {
   settings.touchMode = touchToggle.checked;
@@ -512,7 +640,11 @@ function handleCommand(raw) {
   if (!text) return;
 
   if (!text.startsWith('/')) {
-    addChat(`${settings.nick}: ${text}`, 'player');
+    if (mp.connected) {
+      mp.sendChat(text);
+    } else {
+      addPlayerChat(settings.nick, '#38bdf8', text, false);
+    }
     return;
   }
 
@@ -575,9 +707,17 @@ function handleCommand(raw) {
       addChat('[系统] 用法：/sens 0.5~8.0', 'sys');
     }
   } else if (cmd === 'nick' && arg) {
-    settings.nick = parts.slice(1).join(' ').slice(0, 16);
+    settings.nick = parts.slice(1).join(' ').replace(/[\r\n\t<>]/g, '').trim().slice(0, 16) || settings.nick;
     persistSettings();
+    syncMenuControls();
+    mp.sendNick(settings.nick);
     addChat(`[系统] 昵称已修改为 ${settings.nick}。`, 'sys');
+  } else if (cmd === 'hide') {
+    settings.hidePlayers = !settings.hidePlayers;
+    mp.setHidden(settings.hidePlayers);
+    persistSettings();
+    syncMenuControls();
+    addChat(`[系统] 其他玩家已${settings.hidePlayers ? '隐藏' : '显示'}。`, 'sys');
   } else if (cmd === 'vm') {
     settings.viewmodel = !settings.viewmodel;
     viewmodel.group.visible = settings.viewmodel;
@@ -585,7 +725,7 @@ function handleCommand(raw) {
     syncMenuControls();
     addChat(`[系统] 手持小刀已${settings.viewmodel ? '显示' : '隐藏'}。`, 'sys');
   } else if (cmd === 'help') {
-    addChat('[指令] /r 重开 · /cp 存点 · /tp 读点 · /map 1|2|3 切图 · /auto 自动连跳 · /aa 加速 · /fov 视角 · /sens 灵敏度 · /nick 改名', 'info');
+    addChat('[指令] /r 重开 · /cp 存点 · /tp 读点 · /map 1|2|3 切图 · /hide 隐藏他人 · /nick 改名 · /auto 自动连跳 · /aa 加速 · /fov 视角 · /sens 灵敏度', 'info');
   } else {
     addChat(`[系统] 未知指令 /${cmd}，输入 /help 查看帮助。`, 'warn');
   }
@@ -919,6 +1059,14 @@ document.addEventListener('keydown', (e) => {
     sfx.inspect();
     return;
   }
+  if (code === 'KeyH') {
+    settings.hidePlayers = !settings.hidePlayers;
+    mp.setHidden(settings.hidePlayers);
+    persistSettings();
+    syncMenuControls();
+    showBanner(settings.hidePlayers ? '已隐藏其他玩家' : '已显示其他玩家', '#cbd5e1', 0.9);
+    return;
+  }
   if (code === 'KeyV') {
     settings.viewmodel = !settings.viewmodel;
     viewmodel.group.visible = settings.viewmodel;
@@ -1049,6 +1197,7 @@ function checkZones() {
     renderMapCards();
 
     sfx.finish(isPB);
+    mp.sendFinish(runTime, physics.maxSpeed, physics.jumps, physics.getSyncPercent());
     const timeStr = formatTime(runTime);
     const msg = isPB
       ? `新纪录！${timeStr} · 极速 ${Math.round(physics.maxSpeed)} u/s`
@@ -1177,6 +1326,17 @@ function tickFrame(now) {
     sideMove: sideInput
   });
 
+  // Update multiplayer sync & smooth remote player interpolation
+  mp.update(frameDt, {
+    x: physics.x,
+    y: physics.y,
+    z: physics.z,
+    yaw: physics.yaw,
+    speed: physics.getHorizSpeed(),
+    crouching: physics.crouching,
+    stage: currentStage
+  });
+
   updateLiveHud();
   renderer.render(scene, camera);
   requestAnimationFrame(tickFrame);
@@ -1185,6 +1345,6 @@ function tickFrame(now) {
 // Init
 syncMenuControls();
 loadMap(settings.mapIndex || 0, false);
-addChat('[系统] 欢迎来到 nmsl.kz.ci BHOP（阶段 1 · 经典 CS 物理版）。', 'info');
-addChat('[提示] 按 T 打开聊天/指令栏（输入 /help 查看全部指令），按 R 重开，按 F 检视小刀。', 'sys');
+addChat('[系统] 欢迎来到 nmsl.kz.ci CS 经典 BHOP（已支持多人同图偶遇与实时聊天）。', 'info');
+addChat('[提示] 按 T 发言或输入指令（/help），按 H 显隐他人，按 R 重开，按 F 检视小刀。', 'sys');
 requestAnimationFrame(tickFrame);
