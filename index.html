@@ -2,13 +2,13 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>在线游戏 · nmsl.kz.ci</title>
-<meta name="description" content="在线 CS 经典 128-Tick BHOP 跳跃游戏 · nmsl.kz.ci">
+<meta name="description" content="在线 CS 经典 128-Tick BHOP 跳跃游戏，支持电脑键鼠与手机触屏双端游玩 · nmsl.kz.ci">
 <style>
   :root {
     --panel: rgba(15, 19, 26, 0.78);
-    --panel-strong: rgba(12, 16, 22, 0.92);
+    --panel-strong: rgba(12, 16, 22, 0.93);
     --border: rgba(255, 255, 255, 0.14);
     --orange: #e8842c;
     --cyan: #38bdf8;
@@ -18,7 +18,12 @@
     --muted: #94a3b8;
   }
 
-  * { margin: 0; padding: 0; box-sizing: border-box; }
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
 
   html, body {
     width: 100%;
@@ -28,11 +33,15 @@
     color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     user-select: none;
+    -webkit-user-select: none;
+    overscroll-behavior: none;
+    touch-action: none;
   }
 
   #viewport {
     position: fixed;
     inset: 0;
+    touch-action: none;
   }
 
   #viewport canvas {
@@ -63,7 +72,7 @@
   /* Top Timer HUD */
   .top-hud {
     position: fixed;
-    top: 14px;
+    top: calc(12px + env(safe-area-inset-top, 0px));
     left: 50%;
     transform: translateX(-50%);
     display: flex;
@@ -115,11 +124,11 @@
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   }
 
-  /* Top-right status badge */
+  /* Top-right status badge (desktop) */
   .top-right {
     position: fixed;
-    top: 14px;
-    right: 16px;
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    right: calc(16px + env(safe-area-inset-right, 0px));
     display: flex;
     flex-direction: column;
     align-items: flex-end;
@@ -167,10 +176,10 @@
     transform: translate(-50%, -50%) scale(1);
   }
 
-  /* Center-Bottom Speedometer & Keys (Authentic CS BHOP HUD) */
+  /* Center-Bottom Speedometer & Keys */
   .bottom-hud {
     position: fixed;
-    bottom: 22px;
+    bottom: calc(22px + env(safe-area-inset-bottom, 0px));
     left: 50%;
     transform: translateX(-50%);
     display: flex;
@@ -257,16 +266,17 @@
     color: #0b0f16;
   }
 
-  /* Bottom-Left Chat / Command Feed (Stage 2 Multiplayer Ready) */
+  /* Bottom-Left Chat / Command Feed */
   .chat-wrap {
     position: fixed;
-    left: 16px;
-    bottom: 20px;
+    left: calc(16px + env(safe-area-inset-left, 0px));
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
     width: min(390px, calc(100vw - 32px));
-    z-index: 16;
+    z-index: 22;
     display: flex;
     flex-direction: column;
     gap: 6px;
+    pointer-events: none;
   }
 
   .chat-log {
@@ -294,20 +304,312 @@
   .chat-form {
     display: none;
     gap: 6px;
+    pointer-events: auto;
   }
   .chat-form.open {
     display: flex;
   }
   .chat-form input {
     flex: 1;
-    padding: 8px 12px;
+    min-width: 0;
+    padding: 9px 12px;
     border-radius: 7px;
     border: 1px solid var(--orange);
     background: var(--panel-strong);
     color: #fff;
-    font-size: 13px;
+    font-size: 14px;
     outline: none;
     font-family: inherit;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .chat-send-btn {
+    padding: 0 14px;
+    border: none;
+    border-radius: 7px;
+    background: var(--orange);
+    color: #0b0f16;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+  .chat-cancel-btn {
+    padding: 0 11px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 7px;
+    background: var(--panel-strong);
+    color: #cbd5e1;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  /* ==================== MOBILE TOUCH CONTROLS ==================== */
+  .touch-ui {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 15;
+    pointer-events: none;
+    touch-action: none;
+  }
+
+  body.touch-mode .touch-ui {
+    display: block;
+  }
+
+  body.touch-mode .keys-hud,
+  body.touch-mode .top-right {
+    display: none;
+  }
+
+  body.touch-mode .top-hud {
+    top: calc(48px + env(safe-area-inset-top, 0px));
+    padding: 5px 12px;
+    gap: 10px;
+  }
+
+  body.touch-mode .top-hud .map-name { font-size: 11px; }
+  body.touch-mode .top-hud .stage-name { font-size: 10px; }
+  body.touch-mode .top-hud .timer-val { font-size: 18px; min-width: 90px; }
+  body.touch-mode .top-hud .sub-stats { font-size: 10px; }
+
+  body.touch-mode .bottom-hud {
+    bottom: auto;
+    top: calc(92px + env(safe-area-inset-top, 0px));
+    gap: 2px;
+  }
+
+  body.touch-mode .speed-box {
+    padding: 3px 10px;
+  }
+
+  body.touch-mode .speed-num {
+    font-size: 22px;
+  }
+
+  body.touch-mode .chat-wrap {
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    bottom: calc(168px + env(safe-area-inset-bottom, 0px));
+    top: auto;
+    width: min(260px, 52vw);
+  }
+
+  body.touch-mode .chat-log {
+    max-height: 62px;
+    font-size: 11px;
+    padding: 5px 8px;
+    background: rgba(12, 16, 22, 0.42);
+  }
+
+  /* Mobile chat open floats cleanly at top so keyboard never hides it */
+  body.touch-mode .chat-wrap.chat-active {
+    width: calc(100vw - 24px);
+    left: 12px;
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+    z-index: 40;
+  }
+
+  /* Invisible full-half touch pads for smooth multi-touch look & floating joystick */
+  .touch-look-zone {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: 55%;
+    height: 100%;
+    pointer-events: auto;
+    touch-action: none;
+  }
+
+  .touch-joy-zone {
+    position: fixed;
+    left: 0;
+    bottom: 0;
+    width: 45%;
+    height: 72%;
+    pointer-events: auto;
+    touch-action: none;
+  }
+
+  .joy-base {
+    position: fixed;
+    left: calc(28px + env(safe-area-inset-left, 0px));
+    bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+    width: 126px;
+    height: 126px;
+    border-radius: 50%;
+    background: rgba(15, 19, 26, 0.42);
+    border: 2px solid rgba(255, 255, 255, 0.22);
+    backdrop-filter: blur(4px);
+    pointer-events: none;
+    transition: border-color 0.12s, background 0.12s;
+  }
+
+  .joy-base.active {
+    border-color: rgba(232, 132, 44, 0.85);
+    background: rgba(15, 19, 26, 0.58);
+  }
+
+  .joy-dir {
+    position: absolute;
+    font-size: 10px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.35);
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  .joy-dir.u { top: 6px; left: 50%; transform: translateX(-50%); }
+  .joy-dir.d { bottom: 6px; left: 50%; transform: translateX(-50%); }
+  .joy-dir.l { left: 9px; top: 50%; transform: translateY(-50%); }
+  .joy-dir.r { right: 9px; top: 50%; transform: translateY(-50%); }
+
+  .joy-knob {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 52px;
+    height: 52px;
+    margin-left: -26px;
+    margin-top: -26px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.9), rgba(232, 132, 44, 0.88));
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+    will-change: transform;
+  }
+
+  /* Mobile top action buttons */
+  .touch-topbar-left {
+    position: fixed;
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    display: flex;
+    gap: 6px;
+    pointer-events: auto;
+    z-index: 18;
+  }
+
+  .touch-topbar-right {
+    position: fixed;
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    right: calc(10px + env(safe-area-inset-right, 0px));
+    display: flex;
+    gap: 6px;
+    pointer-events: auto;
+    z-index: 18;
+  }
+
+  .t-mini-btn {
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(15, 19, 26, 0.72);
+    color: #f8fafc;
+    font-size: 12px;
+    font-weight: 700;
+    backdrop-filter: blur(6px);
+    cursor: pointer;
+    font-family: inherit;
+    touch-action: manipulation;
+  }
+  .t-mini-btn:active {
+    background: var(--orange);
+    color: #0b0f16;
+    border-color: #fdba74;
+  }
+
+  /* Right-side ergonomic action buttons */
+  .touch-actions {
+    position: fixed;
+    right: calc(20px + env(safe-area-inset-right, 0px));
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 10px;
+    pointer-events: none;
+    z-index: 18;
+  }
+
+  .touch-sub-row {
+    display: flex;
+    gap: 8px;
+    pointer-events: auto;
+  }
+
+  .t-pill-btn {
+    padding: 9px 13px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    background: rgba(15, 19, 26, 0.68);
+    color: #e2e8f0;
+    font-size: 12px;
+    font-weight: 700;
+    backdrop-filter: blur(6px);
+    font-family: inherit;
+    touch-action: none;
+  }
+  .t-pill-btn.active {
+    background: rgba(52, 211, 153, 0.9);
+    border-color: #a7f3d0;
+    color: #051610;
+  }
+
+  .t-jump-btn {
+    width: 94px;
+    height: 94px;
+    border-radius: 50%;
+    border: 2px solid rgba(253, 186, 116, 0.72);
+    background: radial-gradient(circle at 35% 30%, rgba(232, 132, 44, 0.78), rgba(180, 83, 9, 0.72));
+    color: #fff;
+    font-size: 16px;
+    font-weight: 900;
+    letter-spacing: 0.5px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(4px);
+    pointer-events: auto;
+    touch-action: none;
+    font-family: inherit;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.15;
+  }
+
+  .t-jump-btn small {
+    font-size: 9px;
+    font-weight: 600;
+    opacity: 0.85;
+  }
+
+  .t-jump-btn.active {
+    transform: scale(0.95);
+    background: radial-gradient(circle at 35% 30%, #fb923c, #ea580c);
+    border-color: #fff;
+  }
+
+  .portrait-tip {
+    display: none;
+    position: fixed;
+    bottom: calc(168px + env(safe-area-inset-bottom, 0px));
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(12, 16, 22, 0.65);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    font-size: 11px;
+    color: #cbd5e1;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 16;
+  }
+
+  @media (orientation: portrait) {
+    body.touch-mode .portrait-tip { display: block; }
   }
 
   /* Pause / Start Menu Overlay */
@@ -318,10 +620,11 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 20px;
-    background: rgba(10, 14, 20, 0.72);
+    padding: 16px;
+    background: rgba(10, 14, 20, 0.74);
     backdrop-filter: blur(10px);
     transition: opacity 0.18s;
+    touch-action: pan-y;
   }
   .menu-overlay.hidden {
     opacity: 0;
@@ -330,28 +633,30 @@
 
   .menu-card {
     width: min(860px, 100%);
-    max-height: 92vh;
+    max-height: 92dvh;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
     border-radius: 16px;
     background: var(--panel-strong);
     border: 1px solid rgba(255, 255, 255, 0.14);
     box-shadow: 0 26px 65px rgba(0, 0, 0, 0.65);
-    padding: 24px 26px;
+    padding: 20px 22px;
   }
 
   .menu-head {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 16px;
+    gap: 14px;
     flex-wrap: wrap;
-    padding-bottom: 16px;
+    padding-bottom: 14px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   }
 
   .menu-eyebrow {
     font-size: 11px;
-    letter-spacing: 1.6px;
+    letter-spacing: 1.4px;
     text-transform: uppercase;
     color: var(--orange);
     font-weight: 700;
@@ -359,7 +664,7 @@
   }
 
   .menu-head h1 {
-    font-size: 26px;
+    font-size: clamp(20px, 4vw, 26px);
     font-weight: 800;
     color: #fff;
   }
@@ -404,7 +709,7 @@
   .btn-ghost:hover { border-color: var(--orange); }
 
   .section-title {
-    margin-top: 18px;
+    margin-top: 16px;
     margin-bottom: 10px;
     font-size: 12px;
     font-weight: 700;
@@ -421,7 +726,7 @@
 
   .map-card {
     text-align: left;
-    padding: 14px;
+    padding: 13px;
     border-radius: 11px;
     border: 1px solid rgba(255, 255, 255, 0.12);
     background: rgba(255, 255, 255, 0.04);
@@ -522,7 +827,7 @@
   .toggle-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 14px;
+    gap: 12px 16px;
     margin-top: 12px;
     font-size: 13px;
     color: #e2e8f0;
@@ -538,7 +843,7 @@
   .toggle-row input { accent-color: var(--orange); }
 
   .guide-box {
-    margin-top: 16px;
+    margin-top: 14px;
     padding: 12px 14px;
     border-radius: 10px;
     background: rgba(56, 189, 248, 0.08);
@@ -561,9 +866,17 @@
     margin: 0 2px;
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 760px) {
     .map-grid, .settings-grid { grid-template-columns: 1fr; }
+    .top-hud {
+      gap: 10px;
+      padding: 6px 12px;
+    }
+    .top-hud .map-name { font-size: 11px; }
+    .top-hud .timer-val { font-size: 19px; min-width: 96px; }
+    .top-hud .sub-stats { font-size: 10px; }
     .top-right { display: none; }
+    .menu-card { padding: 16px; }
   }
 </style>
 </head>
@@ -589,7 +902,7 @@
   </div>
 </div>
 
-<!-- Top-Right Mode Badges -->
+<!-- Top-Right Mode Badges (Desktop) -->
 <div class="top-right">
   <div class="pill" id="hudStatusPill">AUTO · 150AA · 128T</div>
   <div class="pill phase">单人训练（阶段 1 · 联机待接入）</div>
@@ -598,7 +911,7 @@
 <!-- Center Notification Banner -->
 <div class="center-banner" id="centerBanner"></div>
 
-<!-- Bottom-Center Speedometer & Keypress HUD -->
+<!-- Speedometer & Keypress HUD -->
 <div class="bottom-hud">
   <div class="speed-box">
     <span class="speed-num" id="speedVal">0</span>
@@ -613,12 +926,54 @@
   </div>
 </div>
 
-<!-- Bottom-Left Chat & Command Box -->
-<div class="chat-wrap">
+<!-- Chat & Command Box -->
+<div class="chat-wrap" id="chatWrap">
   <div class="chat-log" id="chatLog"></div>
   <form class="chat-form" id="chatForm">
     <input id="chatInput" type="text" maxlength="140" autocomplete="off" placeholder="输入发言或指令（如 /r /map 2 /help）...">
+    <button class="chat-send-btn" type="submit">发送</button>
+    <button class="chat-cancel-btn" id="chatCancelBtn" type="button" aria-label="取消">✕</button>
   </form>
+</div>
+
+<!-- Mobile Multi-Touch Control Layer -->
+<div class="touch-ui" id="touchUI">
+  <div class="touch-joy-zone" id="touchJoyZone"></div>
+  <div class="touch-look-zone" id="touchLookZone"></div>
+
+  <div class="touch-topbar-left">
+    <button class="t-mini-btn" id="tMenuBtn" type="button">☰ 菜单</button>
+    <button class="t-mini-btn" id="tChatBtn" type="button">💬 聊天</button>
+  </div>
+
+  <div class="touch-topbar-right">
+    <button class="t-mini-btn" id="tRestartBtn" type="button">↺ 重开</button>
+    <button class="t-mini-btn" id="tCpBtn" type="button">存点</button>
+    <button class="t-mini-btn" id="tTpBtn" type="button">读点</button>
+    <button class="t-mini-btn" id="tFsBtn" type="button">⛶</button>
+  </div>
+
+  <div class="joy-base" id="joyBase">
+    <span class="joy-dir u">W</span>
+    <span class="joy-dir d">S</span>
+    <span class="joy-dir l">A</span>
+    <span class="joy-dir r">D</span>
+    <div class="joy-knob" id="joyKnob"></div>
+  </div>
+
+  <div class="portrait-tip">横屏游玩视野更宽，也支持竖屏直接玩</div>
+
+  <div class="touch-actions">
+    <div class="touch-sub-row">
+      <button class="t-pill-btn" id="tInspectBtn" type="button">转刀</button>
+      <button class="t-pill-btn" id="tCrouchBtn" type="button">蹲下</button>
+      <button class="t-pill-btn" id="tHopLockBtn" type="button">连跳锁: 关</button>
+    </div>
+    <button class="t-jump-btn" id="tJumpBtn" type="button">
+      <span>跳跃</span>
+      <small>按住可划视角</small>
+    </button>
+  </div>
 </div>
 
 <!-- Start / Pause Menu Overlay -->
@@ -628,10 +983,10 @@
       <div>
         <div class="menu-eyebrow">NMSL.KZ.CI · CS CLASSIC 128-TICK BHOP</div>
         <h1>经典连跳训练场 · BHOP</h1>
-        <p>Source 128Hz 空中加速物理 · 经典灰橙训练图 · 支持自动连跳与滚轮跳</p>
+        <p>Source 128Hz 空中加速物理 · 经典灰橙训练图 · 支持电脑键鼠与手机触屏</p>
       </div>
       <div class="menu-actions">
-        <button class="btn-ghost" id="restartBtn" type="button">重开 (R)</button>
+        <button class="btn-ghost" id="restartBtn" type="button">重开</button>
         <button class="btn-primary" id="resumeBtn" type="button">进入地图 →</button>
       </div>
     </div>
@@ -642,7 +997,7 @@
     <div class="section-title">操控与物理设置</div>
     <div class="settings-grid">
       <div class="setting-box">
-        <div class="setting-row"><span>鼠标灵敏度</span><b id="sensNum">2.2</b></div>
+        <div class="setting-row"><span>视角灵敏度</span><b id="sensNum">2.2</b></div>
         <input type="range" id="sensSlider" min="0.4" max="6.0" step="0.1" value="2.2">
       </div>
       <div class="setting-box">
@@ -660,14 +1015,15 @@
     </div>
 
     <div class="toggle-row">
-      <label><input type="checkbox" id="autoToggle" checked> 自动连跳（按住空格即可无损连跳）</label>
-      <label><input type="checkbox" id="vmToggle" checked> 显示手持小刀（F 检视）</label>
+      <label><input type="checkbox" id="touchToggle"> 触屏操控模式（手机/平板自动开启）</label>
+      <label><input type="checkbox" id="autoToggle" checked> 自动连跳（按住空格/跳跃键连跳）</label>
+      <label><input type="checkbox" id="vmToggle" checked> 显示手持小刀（F / 转刀）</label>
       <label><input type="checkbox" id="muteToggle" checked> 游戏音效</label>
     </div>
 
     <div class="guide-box">
-      <b>BHOP 空中加速技巧：</b>离开绿色起点区后自动计时；起跳后<b>松开 W</b>，按住 <kbd>Space</kbd>（或滚动鼠标滚轮）连跳，在空中<b>按 <kbd>A</kbd> 同时平稳向左转视角</b>、<b>按 <kbd>D</kbd> 同时平稳向右转视角</b>即可不断叠加速度！<br>
-      <b>常用快捷键：</b><kbd>R</kbd> 回起点 · <kbd>1</kbd> 练习存点 · <kbd>2</kbd> 读点/回本段 · <kbd>T</kbd> 聊天/指令 · <kbd>F</kbd> 检视小刀 · <kbd>ESC</kbd> 菜单。橙色方块停留过久会回弹至本段起点，蓝色跳板提供强力加速！
+      <b>电脑操作：</b>离开绿区自动计时；起跳后松开 W，按住 <kbd>Space</kbd>（或滚轮）连跳，空中按 <kbd>A</kbd>+左转、<kbd>D</kbd>+右转叠加速度。<kbd>R</kbd> 重开 · <kbd>1</kbd>/<kbd>2</kbd> 存读点 · <kbd>T</kbd> 聊天 · <kbd>F</kbd> 转刀。<br>
+      <b>手机操作：</b>左手摇杆控制方向（推左/推右空中加速），右手空白区滑动转向；可开启<b>「连跳锁」</b>解放右手专心甩视角，或<b>按住「跳跃」键同时滑动</b>实现边跳边转！
     </div>
   </div>
 </div>

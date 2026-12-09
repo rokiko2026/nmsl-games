@@ -40,6 +40,11 @@ function speedColor(spd) {
   return '#f8fafc';
 }
 
+const isCoarsePointer = Boolean(
+  (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+  ('ontouchstart' in window && Math.min(window.innerWidth, window.innerHeight) <= 960)
+);
+
 // Persistent player settings & records
 const settings = loadJSON('settings', {
   sens: 2.2,
@@ -48,9 +53,11 @@ const settings = loadJSON('settings', {
   airAccel: 150,
   viewmodel: true,
   muted: false,
+  touchMode: isCoarsePointer,
   nick: 'Player',
   mapIndex: 0
 });
+if (typeof settings.touchMode !== 'boolean') settings.touchMode = isCoarsePointer;
 
 const records = loadJSON('records', {}); // { [mapId]: { bestTime, bestMaxSpeed, clears } }
 
@@ -74,9 +81,11 @@ const speedVal = document.getElementById('speedVal');
 const speedDelta = document.getElementById('speedDelta');
 const syncVal = document.getElementById('syncVal');
 const bannerEl = document.getElementById('centerBanner');
+const chatWrap = document.getElementById('chatWrap');
 const chatLog = document.getElementById('chatLog');
 const chatForm = document.getElementById('chatForm');
 const chatInput = document.getElementById('chatInput');
+const chatCancelBtn = document.getElementById('chatCancelBtn');
 const menuOverlay = document.getElementById('menuOverlay');
 const resumeBtn = document.getElementById('resumeBtn');
 const restartBtn = document.getElementById('restartBtn');
@@ -85,10 +94,27 @@ const sensSlider = document.getElementById('sensSlider');
 const sensNum = document.getElementById('sensNum');
 const fovSlider = document.getElementById('fovSlider');
 const fovNum = document.getElementById('fovNum');
+const touchToggle = document.getElementById('touchToggle');
 const autoToggle = document.getElementById('autoToggle');
 const vmToggle = document.getElementById('vmToggle');
 const muteToggle = document.getElementById('muteToggle');
 const aaSelect = document.getElementById('aaSelect');
+
+// Mobile touch DOM refs
+const touchJoyZone = document.getElementById('touchJoyZone');
+const touchLookZone = document.getElementById('touchLookZone');
+const joyBase = document.getElementById('joyBase');
+const joyKnob = document.getElementById('joyKnob');
+const tMenuBtn = document.getElementById('tMenuBtn');
+const tChatBtn = document.getElementById('tChatBtn');
+const tRestartBtn = document.getElementById('tRestartBtn');
+const tCpBtn = document.getElementById('tCpBtn');
+const tTpBtn = document.getElementById('tTpBtn');
+const tFsBtn = document.getElementById('tFsBtn');
+const tJumpBtn = document.getElementById('tJumpBtn');
+const tHopLockBtn = document.getElementById('tHopLockBtn');
+const tCrouchBtn = document.getElementById('tCrouchBtn');
+const tInspectBtn = document.getElementById('tInspectBtn');
 
 const keyEls = {
   w: document.getElementById('kW'),
@@ -155,11 +181,41 @@ let pointerLockWarmup = 0; // Drop first 2 mousemove events after lock (Windows 
 let chatOpen = false;
 let bannerTimer = 0;
 
-// Input state
+// Input state (keyboard + multi-touch)
 const keysDown = new Set();
 let pendingYawDelta = 0;
 let tickYawDelta = 0;
 let jumpPressedQueued = false;
+
+let touchJoyForward = 0;
+let touchJoySide = 0;
+let touchJumpHeld = false;
+let touchHopLock = false;
+let touchCrouch = false;
+
+function isPlaying() {
+  if (chatOpen) return false;
+  if (settings.touchMode) return menuOverlay.classList.contains('hidden');
+  return pointerLocked;
+}
+
+function applyTouchMode() {
+  document.body.classList.toggle('touch-mode', settings.touchMode);
+  if (settings.touchMode && document.pointerLockElement) {
+    document.exitPointerLock();
+  }
+  if (!settings.touchMode) {
+    touchJoyForward = 0;
+    touchJoySide = 0;
+    touchJumpHeld = false;
+    touchHopLock = false;
+    touchCrouch = false;
+    tHopLockBtn.classList.remove('active');
+    tHopLockBtn.textContent = '连跳锁: 关';
+    tCrouchBtn.classList.remove('active');
+    tJumpBtn.classList.remove('active');
+  }
+}
 
 // Chat system (local + command parser, ready for Stage 2 WebSocket integration)
 function addChat(text, cls = 'sys') {
@@ -298,12 +354,20 @@ function syncMenuControls() {
   sensNum.textContent = settings.sens.toFixed(1);
   fovSlider.value = String(settings.fov);
   fovNum.textContent = String(settings.fov);
+  touchToggle.checked = settings.touchMode;
   autoToggle.checked = settings.autoBhop;
   vmToggle.checked = settings.viewmodel;
   muteToggle.checked = !settings.muted;
   aaSelect.value = String(settings.airAccel);
+  applyTouchMode();
   updateHudStatic();
 }
+
+touchToggle.addEventListener('change', () => {
+  settings.touchMode = touchToggle.checked;
+  persistSettings();
+  applyTouchMode();
+});
 
 sensSlider.addEventListener('input', () => {
   settings.sens = parseFloat(sensSlider.value);
@@ -345,10 +409,11 @@ aaSelect.addEventListener('change', () => {
   updateHudStatic();
 });
 
-// PointerLock & menu management (prefer unadjustedMovement to avoid Windows cursor-warp spikes)
+// Enter play mode (PointerLock on desktop, instant resume in touch mode)
 function lockPointer() {
   if (chatOpen) closeChat();
   menuOverlay.classList.add('hidden');
+  if (settings.touchMode) return;
   const el = renderer.domElement;
   if (!el.requestPointerLock) return;
   try {
@@ -373,9 +438,22 @@ function lockPointer() {
   }
 }
 
+function openMenu() {
+  if (chatOpen) closeChat();
+  keysDown.clear();
+  touchJoyForward = 0;
+  touchJoySide = 0;
+  touchJumpHeld = false;
+  tJumpBtn.classList.remove('active');
+  joyBase.classList.remove('active');
+  joyKnob.style.transform = 'translate(0px, 0px)';
+  if (document.pointerLockElement) document.exitPointerLock();
+  menuOverlay.classList.remove('hidden');
+}
+
 document.addEventListener('pointerlockchange', () => {
   pointerLocked = document.pointerLockElement === renderer.domElement;
-  if (!pointerLocked && !chatOpen) {
+  if (!pointerLocked && !chatOpen && !settings.touchMode) {
     menuOverlay.classList.remove('hidden');
     keysDown.clear();
   } else if (pointerLocked) {
@@ -387,6 +465,10 @@ document.addEventListener('pointerlockchange', () => {
 
 window.addEventListener('blur', () => {
   keysDown.clear();
+  touchJoyForward = 0;
+  touchJoySide = 0;
+  touchJumpHeld = false;
+  tJumpBtn.classList.remove('active');
 });
 
 resumeBtn.addEventListener('click', lockPointer);
@@ -406,14 +488,20 @@ renderer.domElement.addEventListener('click', () => {
 function openChat() {
   chatOpen = true;
   keysDown.clear();
+  touchJoyForward = 0;
+  touchJoySide = 0;
+  touchJumpHeld = false;
+  tJumpBtn.classList.remove('active');
   if (document.pointerLockElement) document.exitPointerLock();
   menuOverlay.classList.add('hidden');
+  chatWrap.classList.add('chat-active');
   chatForm.classList.add('open');
   chatInput.focus();
 }
 
 function closeChat() {
   chatOpen = false;
+  chatWrap.classList.remove('chat-active');
   chatForm.classList.remove('open');
   chatInput.value = '';
   chatInput.blur();
@@ -531,6 +619,210 @@ chatForm.addEventListener('submit', (e) => {
   closeChat();
   lockPointer();
 });
+
+chatCancelBtn.addEventListener('click', () => {
+  closeChat();
+  lockPointer();
+});
+
+// ==================== MOBILE MULTI-TOUCH CONTROLS ====================
+let joyPointerId = null;
+let joyOriginX = 0;
+let joyOriginY = 0;
+const JOY_MAX_R = 44;
+
+function updateJoystickFromPoint(clientX, clientY) {
+  let dx = clientX - joyOriginX;
+  let dy = clientY - joyOriginY;
+  const dist = Math.hypot(dx, dy);
+  if (dist > JOY_MAX_R) {
+    dx = (dx / dist) * JOY_MAX_R;
+    dy = (dy / dist) * JOY_MAX_R;
+  }
+  joyKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+
+  const normX = dx / JOY_MAX_R;
+  const normY = -dy / JOY_MAX_R;
+  const dead = 0.14;
+  touchJoySide = Math.abs(normX) < dead ? 0 : normX;
+  touchJoyForward = Math.abs(normY) < dead ? 0 : normY;
+}
+
+touchJoyZone.addEventListener('pointerdown', (e) => {
+  if (!settings.touchMode || !isPlaying() || joyPointerId !== null) return;
+  e.preventDefault();
+  joyPointerId = e.pointerId;
+  touchJoyZone.setPointerCapture(e.pointerId);
+
+  const rect = joyBase.getBoundingClientRect();
+  const baseCx = rect.left + rect.width / 2;
+  const baseCy = rect.top + rect.height / 2;
+  // If tapping close to the resting ring, anchor to its center; otherwise float relative to touch origin
+  if (Math.hypot(e.clientX - baseCx, e.clientY - baseCy) <= 85) {
+    joyOriginX = baseCx;
+    joyOriginY = baseCy;
+  } else {
+    joyOriginX = e.clientX;
+    joyOriginY = e.clientY;
+  }
+  joyBase.classList.add('active');
+  updateJoystickFromPoint(e.clientX, e.clientY);
+});
+
+touchJoyZone.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== joyPointerId) return;
+  e.preventDefault();
+  updateJoystickFromPoint(e.clientX, e.clientY);
+});
+
+function releaseJoystick(e) {
+  if (e.pointerId !== joyPointerId) return;
+  joyPointerId = null;
+  touchJoyForward = 0;
+  touchJoySide = 0;
+  joyBase.classList.remove('active');
+  joyKnob.style.transform = 'translate(0px, 0px)';
+}
+touchJoyZone.addEventListener('pointerup', releaseJoystick);
+touchJoyZone.addEventListener('pointercancel', releaseJoystick);
+
+// Right-half smooth touch look pad
+let lookPointerId = null;
+let lookLastX = 0;
+let lookLastY = 0;
+
+function applyTouchLookDelta(dx, dy) {
+  const factor = 0.0024 * settings.sens;
+  const dyaw = -dx * factor;
+  const dpitch = -dy * factor;
+  physics.yaw += dyaw;
+  physics.pitch = Math.max(-Math.PI * 0.485, Math.min(Math.PI * 0.485, physics.pitch + dpitch));
+  pendingYawDelta += dyaw;
+}
+
+touchLookZone.addEventListener('pointerdown', (e) => {
+  if (!settings.touchMode || !isPlaying() || lookPointerId !== null) return;
+  e.preventDefault();
+  lookPointerId = e.pointerId;
+  lookLastX = e.clientX;
+  lookLastY = e.clientY;
+  touchLookZone.setPointerCapture(e.pointerId);
+});
+
+touchLookZone.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== lookPointerId) return;
+  e.preventDefault();
+  const dx = e.clientX - lookLastX;
+  const dy = e.clientY - lookLastY;
+  lookLastX = e.clientX;
+  lookLastY = e.clientY;
+  applyTouchLookDelta(dx, dy);
+});
+
+function releaseLook(e) {
+  if (e.pointerId !== lookPointerId) return;
+  lookPointerId = null;
+}
+touchLookZone.addEventListener('pointerup', releaseLook);
+touchLookZone.addEventListener('pointercancel', releaseLook);
+
+// JUMP button with simultaneous drag-to-look (hold JUMP + swipe thumb to air-strafe!)
+let jumpPointerId = null;
+let jumpLastX = 0;
+let jumpLastY = 0;
+
+tJumpBtn.addEventListener('pointerdown', (e) => {
+  if (!settings.touchMode || !isPlaying()) return;
+  e.preventDefault();
+  e.stopPropagation();
+  jumpPointerId = e.pointerId;
+  jumpLastX = e.clientX;
+  jumpLastY = e.clientY;
+  tJumpBtn.setPointerCapture(e.pointerId);
+  touchJumpHeld = true;
+  jumpPressedQueued = true;
+  tJumpBtn.classList.add('active');
+});
+
+tJumpBtn.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== jumpPointerId) return;
+  e.preventDefault();
+  const dx = e.clientX - jumpLastX;
+  const dy = e.clientY - jumpLastY;
+  jumpLastX = e.clientX;
+  jumpLastY = e.clientY;
+  applyTouchLookDelta(dx, dy);
+});
+
+function releaseJump(e) {
+  if (e.pointerId !== jumpPointerId) return;
+  jumpPointerId = null;
+  touchJumpHeld = false;
+  tJumpBtn.classList.remove('active');
+}
+tJumpBtn.addEventListener('pointerup', releaseJump);
+tJumpBtn.addEventListener('pointercancel', releaseJump);
+
+// Hop-Lock toggle (hands-free auto-bhop so right thumb focuses 100% on air-strafing)
+tHopLockBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  touchHopLock = !touchHopLock;
+  tHopLockBtn.classList.toggle('active', touchHopLock);
+  tHopLockBtn.textContent = touchHopLock ? '连跳锁: 开' : '连跳锁: 关';
+  if (touchHopLock) jumpPressedQueued = true;
+});
+
+tCrouchBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  touchCrouch = !touchCrouch;
+  tCrouchBtn.classList.toggle('active', touchCrouch);
+});
+
+tInspectBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  viewmodel.triggerInspect();
+  sfx.inspect();
+});
+
+tMenuBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openMenu();
+});
+
+tChatBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openChat();
+});
+
+tRestartBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  spawnAt(1, true);
+  sfx.startRun();
+  showBanner('重新计时', '#34d399', 0.9);
+});
+
+tCpBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  savePracticeCP();
+});
+
+tTpBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  loadPracticeCP();
+});
+
+if (!document.documentElement.requestFullscreen) {
+  tFsBtn.style.display = 'none';
+} else {
+  tFsBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  });
+}
 
 // Mouse & Keyboard events
 // Filter out Windows Chromium PointerLock cursor-warp spikes (e.g. sudden +/-400px single-frame jumps)
@@ -800,24 +1092,33 @@ function tickFrame(now) {
   const frameDt = Math.min(0.05, (now - lastFrame) / 1000);
   lastFrame = now;
 
-  if (pointerLocked) {
+  if (isPlaying()) {
     accumulator += frameDt;
     const maxSteps = 8;
     let steps = 0;
 
     while (accumulator >= TICK_DT && steps < maxSteps) {
-      const forward = (keysDown.has('KeyW') ? 1 : 0) - (keysDown.has('KeyS') ? 1 : 0);
-      const side = (keysDown.has('KeyD') ? 1 : 0) - (keysDown.has('KeyA') ? 1 : 0);
-      const jumpHeld = keysDown.has('Space');
-      const crouch = keysDown.has('ControlLeft') || keysDown.has('ShiftLeft');
+      const kForward = (keysDown.has('KeyW') ? 1 : 0) - (keysDown.has('KeyS') ? 1 : 0);
+      const kSide = (keysDown.has('KeyD') ? 1 : 0) - (keysDown.has('KeyA') ? 1 : 0);
+      const forward = Math.max(-1, Math.min(1, kForward + touchJoyForward));
+      const side = Math.max(-1, Math.min(1, kSide + touchJoySide));
+      const jumpHeld = keysDown.has('Space') || touchJumpHeld || touchHopLock;
+      const crouch = keysDown.has('ControlLeft') || keysDown.has('ShiftLeft') || touchCrouch;
 
-      // Distribute accumulated mouse yaw smoothly across ticks in this frame
+      // Distribute accumulated mouse/touch yaw smoothly across ticks in this frame
       const remainingTicks = Math.max(1, Math.floor(accumulator / TICK_DT));
       tickYawDelta = pendingYawDelta / remainingTicks;
       pendingYawDelta -= tickYawDelta;
 
       physics.step(
-        { forward, side, jumpHeld, jumpPressed: jumpPressedQueued, crouch, yawDelta: tickYawDelta },
+        {
+          forward,
+          side,
+          jumpHeld,
+          jumpPressed: jumpPressedQueued || (touchHopLock && physics.grounded),
+          crouch,
+          yawDelta: tickYawDelta
+        },
         currentMap.blocks,
         physicsCallbacks
       );
@@ -856,7 +1157,7 @@ function tickFrame(now) {
   }
 
   // Smooth camera interpolation between previous & current physics tick
-  const alpha = pointerLocked ? Math.min(1, accumulator / TICK_DT) : 1;
+  const alpha = isPlaying() ? Math.min(1, accumulator / TICK_DT) : 1;
   const rx = physics.prevX + (physics.x - physics.prevX) * alpha;
   const ry = physics.prevY + (physics.y - physics.prevY) * alpha;
   const rz = physics.prevZ + (physics.z - physics.prevZ) * alpha;
@@ -867,7 +1168,7 @@ function tickFrame(now) {
   camera.rotation.x = physics.pitch;
 
   // Update CS knife viewmodel
-  const sideInput = (keysDown.has('KeyD') ? 1 : 0) - (keysDown.has('KeyA') ? 1 : 0);
+  const sideInput = Math.max(-1, Math.min(1, (keysDown.has('KeyD') ? 1 : 0) - (keysDown.has('KeyA') ? 1 : 0) + touchJoySide));
   viewmodel.update(frameDt, {
     grounded: physics.grounded,
     horizSpeed: physics.getHorizSpeed(),
