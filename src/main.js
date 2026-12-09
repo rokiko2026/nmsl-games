@@ -119,10 +119,14 @@ const muteToggle = document.getElementById('muteToggle');
 const aaSelect = document.getElementById('aaSelect');
 
 // Mobile touch DOM refs
-const touchJoyZone = document.getElementById('touchJoyZone');
+const touchDpad = document.getElementById('touchDpad');
+const dpadEls = {
+  w: document.getElementById('tdW'),
+  a: document.getElementById('tdA'),
+  s: document.getElementById('tdS'),
+  d: document.getElementById('tdD')
+};
 const touchLookZone = document.getElementById('touchLookZone');
-const joyBase = document.getElementById('joyBase');
-const joyKnob = document.getElementById('joyKnob');
 const tMenuBtn = document.getElementById('tMenuBtn');
 const tChatBtn = document.getElementById('tChatBtn');
 const tRestartBtn = document.getElementById('tRestartBtn');
@@ -569,12 +573,9 @@ function lockPointer() {
 function openMenu() {
   if (chatOpen) closeChat();
   keysDown.clear();
-  touchJoyForward = 0;
-  touchJoySide = 0;
+  clearTouchDpad();
   touchJumpHeld = false;
   tJumpBtn.classList.remove('active');
-  joyBase.classList.remove('active');
-  joyKnob.style.transform = 'translate(0px, 0px)';
   if (document.pointerLockElement) document.exitPointerLock();
   menuOverlay.classList.remove('hidden');
 }
@@ -593,8 +594,7 @@ document.addEventListener('pointerlockchange', () => {
 
 window.addEventListener('blur', () => {
   keysDown.clear();
-  touchJoyForward = 0;
-  touchJoySide = 0;
+  clearTouchDpad();
   touchJumpHeld = false;
   tJumpBtn.classList.remove('active');
 });
@@ -766,65 +766,67 @@ chatCancelBtn.addEventListener('click', () => {
 });
 
 // ==================== MOBILE MULTI-TOUCH CONTROLS ====================
-let joyPointerId = null;
-let joyOriginX = 0;
-let joyOriginY = 0;
-const JOY_MAX_R = 44;
+// Dedicated WASD D-pad with seamless thumb-slide switching (pure A/D strafing, zero W bleed!)
+const dpadPointers = new Map(); // pointerId -> 'w' | 'a' | 's' | 'd'
 
-function updateJoystickFromPoint(clientX, clientY) {
-  let dx = clientX - joyOriginX;
-  let dy = clientY - joyOriginY;
-  const dist = Math.hypot(dx, dy);
-  if (dist > JOY_MAX_R) {
-    dx = (dx / dist) * JOY_MAX_R;
-    dy = (dy / dist) * JOY_MAX_R;
+function recomputeTouchDpad() {
+  let w = false, a = false, s = false, d = false;
+  for (const dir of dpadPointers.values()) {
+    if (dir === 'w') w = true;
+    else if (dir === 'a') a = true;
+    else if (dir === 's') s = true;
+    else if (dir === 'd') d = true;
   }
-  joyKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
-
-  const normX = dx / JOY_MAX_R;
-  const normY = -dy / JOY_MAX_R;
-  const dead = 0.14;
-  touchJoySide = Math.abs(normX) < dead ? 0 : normX;
-  touchJoyForward = Math.abs(normY) < dead ? 0 : normY;
+  touchJoyForward = (w ? 1 : 0) - (s ? 1 : 0);
+  touchJoySide = (d ? 1 : 0) - (a ? 1 : 0);
+  dpadEls.w.classList.toggle('active', w);
+  dpadEls.a.classList.toggle('active', a);
+  dpadEls.s.classList.toggle('active', s);
+  dpadEls.d.classList.toggle('active', d);
 }
 
-touchJoyZone.addEventListener('pointerdown', (e) => {
-  if (!settings.touchMode || !isPlaying() || joyPointerId !== null) return;
-  e.preventDefault();
-  joyPointerId = e.pointerId;
-  touchJoyZone.setPointerCapture(e.pointerId);
-
-  const rect = joyBase.getBoundingClientRect();
-  const baseCx = rect.left + rect.width / 2;
-  const baseCy = rect.top + rect.height / 2;
-  // If tapping close to the resting ring, anchor to its center; otherwise float relative to touch origin
-  if (Math.hypot(e.clientX - baseCx, e.clientY - baseCy) <= 85) {
-    joyOriginX = baseCx;
-    joyOriginY = baseCy;
-  } else {
-    joyOriginX = e.clientX;
-    joyOriginY = e.clientY;
-  }
-  joyBase.classList.add('active');
-  updateJoystickFromPoint(e.clientX, e.clientY);
-});
-
-touchJoyZone.addEventListener('pointermove', (e) => {
-  if (e.pointerId !== joyPointerId) return;
-  e.preventDefault();
-  updateJoystickFromPoint(e.clientX, e.clientY);
-});
-
-function releaseJoystick(e) {
-  if (e.pointerId !== joyPointerId) return;
-  joyPointerId = null;
-  touchJoyForward = 0;
-  touchJoySide = 0;
-  joyBase.classList.remove('active');
-  joyKnob.style.transform = 'translate(0px, 0px)';
+function clearTouchDpad() {
+  dpadPointers.clear();
+  recomputeTouchDpad();
 }
-touchJoyZone.addEventListener('pointerup', releaseJoystick);
-touchJoyZone.addEventListener('pointercancel', releaseJoystick);
+
+function resolveDpadDir(clientX, clientY) {
+  const rect = touchDpad.getBoundingClientRect();
+  const relX = clientX - rect.left;
+  const relY = clientY - rect.top;
+  const w = rect.width;
+  const h = rect.height;
+  // Top band = W (only center strip so sliding A/D never leaks W)
+  if (relY < h * 0.30 && relX > w * 0.22 && relX < w * 0.78) return 'w';
+  // Bottom band = S
+  if (relY > h * 0.74 && relX > w * 0.22 && relX < w * 0.78) return 's';
+  // Wide middle band = pure A (left half) or pure D (right half) — zero dead gap!
+  return relX < w * 0.5 ? 'a' : 'd';
+}
+
+touchDpad.addEventListener('pointerdown', (e) => {
+  if (!settings.touchMode || !isPlaying()) return;
+  e.preventDefault();
+  e.stopPropagation();
+  touchDpad.setPointerCapture(e.pointerId);
+  dpadPointers.set(e.pointerId, resolveDpadDir(e.clientX, e.clientY));
+  recomputeTouchDpad();
+});
+
+touchDpad.addEventListener('pointermove', (e) => {
+  if (!dpadPointers.has(e.pointerId)) return;
+  e.preventDefault();
+  dpadPointers.set(e.pointerId, resolveDpadDir(e.clientX, e.clientY));
+  recomputeTouchDpad();
+});
+
+function releaseDpad(e) {
+  if (!dpadPointers.has(e.pointerId)) return;
+  dpadPointers.delete(e.pointerId);
+  recomputeTouchDpad();
+}
+touchDpad.addEventListener('pointerup', releaseDpad);
+touchDpad.addEventListener('pointercancel', releaseDpad);
 
 // Right-half smooth touch look pad
 let lookPointerId = null;

@@ -403,7 +403,7 @@
 
   body.touch-mode .chat-wrap {
     left: calc(10px + env(safe-area-inset-left, 0px));
-    bottom: calc(168px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(194px + env(safe-area-inset-bottom, 0px));
     top: auto;
     width: min(260px, 52vw);
   }
@@ -424,7 +424,7 @@
     z-index: 40;
   }
 
-  /* Invisible full-half touch pads for smooth multi-touch look & floating joystick */
+  /* Right-half touch look pad */
   .touch-look-zone {
     position: fixed;
     top: 0;
@@ -435,59 +435,75 @@
     touch-action: none;
   }
 
-  .touch-joy-zone {
+  /* Left-bottom ergonomic BHOP directional pad (W/A/S/D with seamless thumb-slide between A & D) */
+  .touch-dpad {
     position: fixed;
-    left: 0;
-    bottom: 0;
-    width: 45%;
-    height: 72%;
+    left: calc(14px + env(safe-area-inset-left, 0px));
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    width: 184px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
     pointer-events: auto;
     touch-action: none;
+    z-index: 18;
   }
 
-  .joy-base {
-    position: fixed;
-    left: calc(28px + env(safe-area-inset-left, 0px));
-    bottom: calc(28px + env(safe-area-inset-bottom, 0px));
-    width: 126px;
-    height: 126px;
-    border-radius: 50%;
-    background: rgba(15, 19, 26, 0.42);
-    border: 2px solid rgba(255, 255, 255, 0.22);
-    backdrop-filter: blur(4px);
+  .dpad-mid {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .dpad-key {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    border: 1.5px solid rgba(255, 255, 255, 0.24);
+    background: rgba(15, 19, 26, 0.62);
+    color: #f8fafc;
+    font-size: 16px;
+    font-weight: 800;
+    line-height: 1.05;
+    backdrop-filter: blur(6px);
     pointer-events: none;
-    transition: border-color 0.12s, background 0.12s;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: background 0.05s, border-color 0.05s, color 0.05s, transform 0.05s;
   }
 
-  .joy-base.active {
-    border-color: rgba(232, 132, 44, 0.85);
-    background: rgba(15, 19, 26, 0.58);
-  }
-
-  .joy-dir {
-    position: absolute;
+  .dpad-key small {
     font-size: 10px;
-    font-weight: 700;
-    color: rgba(255, 255, 255, 0.35);
+    font-weight: 600;
+    opacity: 0.65;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   }
-  .joy-dir.u { top: 6px; left: 50%; transform: translateX(-50%); }
-  .joy-dir.d { bottom: 6px; left: 50%; transform: translateX(-50%); }
-  .joy-dir.l { left: 9px; top: 50%; transform: translateY(-50%); }
-  .joy-dir.r { right: 9px; top: 50%; transform: translateY(-50%); }
 
-  .joy-knob {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 52px;
-    height: 52px;
-    margin-left: -26px;
-    margin-top: -26px;
-    border-radius: 50%;
-    background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.9), rgba(232, 132, 44, 0.88));
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
-    will-change: transform;
+  .dpad-key.vert {
+    width: 74px;
+    height: 46px;
+  }
+
+  .dpad-key.strafe {
+    flex: 1;
+    height: 64px;
+    border-color: rgba(253, 186, 116, 0.42);
+    background: rgba(15, 19, 26, 0.72);
+  }
+
+  .dpad-key.active {
+    background: var(--orange);
+    border-color: #fff;
+    color: #0b0f16;
+    transform: scale(0.96);
+  }
+
+  .dpad-key.active small {
+    opacity: 0.9;
   }
 
   /* Mobile top action buttons */
@@ -1008,7 +1024,6 @@
 
 <!-- Mobile Multi-Touch Control Layer -->
 <div class="touch-ui" id="touchUI">
-  <div class="touch-joy-zone" id="touchJoyZone"></div>
   <div class="touch-look-zone" id="touchLookZone"></div>
 
   <div class="touch-topbar-left">
@@ -1023,12 +1038,13 @@
     <button class="t-mini-btn" id="tFsBtn" type="button">⛶</button>
   </div>
 
-  <div class="joy-base" id="joyBase">
-    <span class="joy-dir u">W</span>
-    <span class="joy-dir d">S</span>
-    <span class="joy-dir l">A</span>
-    <span class="joy-dir r">D</span>
-    <div class="joy-knob" id="joyKnob"></div>
+  <div class="touch-dpad" id="touchDpad">
+    <div class="dpad-key vert" id="tdW" data-dir="w"><span>↑</span><small>W</small></div>
+    <div class="dpad-mid">
+      <div class="dpad-key strafe" id="tdA" data-dir="a"><span>←</span><small>A</small></div>
+      <div class="dpad-key strafe" id="tdD" data-dir="d"><span>→</span><small>D</small></div>
+    </div>
+    <div class="dpad-key vert" id="tdS" data-dir="s"><span>↓</span><small>S</small></div>
   </div>
 
   <div class="portrait-tip">横屏游玩视野更宽，也支持竖屏直接玩</div>
@@ -1111,11 +1127,11 @@
 
     <div class="guide-box">
       <b>电脑操作：</b>离开绿区自动计时；起跳后松开 W，按住 <kbd>Space</kbd>（或滚轮）连跳，空中按 <kbd>A</kbd>+左转、<kbd>D</kbd>+右转叠加速度。<kbd>R</kbd> 重开 · <kbd>1</kbd>/<kbd>2</kbd> 存读点 · <kbd>T</kbd> 公屏发言 · <kbd>H</kbd> 隐藏他人 · <kbd>F</kbd> 转刀。<br>
-      <b>手机操作：</b>左手摇杆控制方向（推左/推右空中加速），右手空白区滑动转向；可开启<b>「连跳锁」</b>解放右手专心甩视角，或<b>按住「跳跃」键同时滑动</b>实现边跳边转！
+      <b>手机操作：</b>左手使用 <b>W/A/S/D 方向键</b>（大号 <b>← A / D →</b> 支持拇指不抬起直接左右滑切，不误触 W 更易空中加速），右手空白区滑动转向；开启<b>「连跳锁」</b>可解放右手专心甩视角！
     </div>
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=5"></script>
+<script type="module" src="./src/main.js?v=6"></script>
 </body>
 </html>
