@@ -21,7 +21,7 @@ export const DEFAULT_CVARS = {
   stopSpeed: 100,
   jumpVel: 302,        // ~57u jump height, ~0.755s airtime
   startSpeedCap: 290,  // Prevent pre-strafe speed exploits leaving Start Zone
-  bhopGraceTime: 0.16, // Max time allowed standing on an orange BHOP pad before teleport
+  bhopGraceTime: 0.24, // Grace time on orange BHOP pad before teleporting to stage start
   autoBhop: true
 };
 
@@ -94,16 +94,24 @@ export class BhopPhysics {
     if (wantCrouch && !this.crouching) {
       this.crouching = true;
       if (!this.grounded) {
-        // Source crouch-jump: pull feet up in mid-air
-        this.y += (HULL.STAND_H - HULL.CROUCH_H);
+        // Source crouch-jump: pull feet up in mid-air without jerking camera eye height
+        const diff = HULL.STAND_H - HULL.CROUCH_H;
+        this.y += diff;
+        this.prevY += diff;
+        this.eyeOffset -= diff;
       }
       this.height = HULL.CROUCH_H;
     } else if (!wantCrouch && this.crouching) {
       let testY = this.y;
+      const diff = HULL.STAND_H - HULL.CROUCH_H;
       if (!this.grounded) {
-        testY -= (HULL.STAND_H - HULL.CROUCH_H);
+        testY -= diff;
       }
       if (this.canStandAt(this.x, testY, this.z, solids)) {
+        if (!this.grounded) {
+          this.prevY -= diff;
+          this.eyeOffset += diff;
+        }
         this.y = testY;
         this.crouching = false;
         this.height = HULL.STAND_H;

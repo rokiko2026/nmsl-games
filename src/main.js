@@ -151,6 +151,7 @@ let runTime = 0;
 let practiceCP = null; // { x, y, z, yaw }
 let inStartZone = true;
 let pointerLocked = false;
+let pointerLockWarmup = 0; // Drop first 2 mousemove events after lock (Windows cursor recenter spike)
 let chatOpen = false;
 let bannerTimer = 0;
 
@@ -344,16 +345,30 @@ aaSelect.addEventListener('change', () => {
   updateHudStatic();
 });
 
-// PointerLock & menu management
+// PointerLock & menu management (prefer unadjustedMovement to avoid Windows cursor-warp spikes)
 function lockPointer() {
   if (chatOpen) closeChat();
   menuOverlay.classList.add('hidden');
-  if (renderer.domElement.requestPointerLock) {
+  const el = renderer.domElement;
+  if (!el.requestPointerLock) return;
+  try {
+    const res = el.requestPointerLock({ unadjustedMovement: true });
+    if (res && typeof res.catch === 'function') {
+      res.catch(() => {
+        try {
+          const fallback = el.requestPointerLock();
+          if (fallback && typeof fallback.catch === 'function') fallback.catch(() => {});
+        } catch {
+          // Ignore pointer lock rejection in embedded frames
+        }
+      });
+    }
+  } catch {
     try {
-      const res = renderer.domElement.requestPointerLock();
-      if (res && typeof res.catch === 'function') res.catch(() => {});
+      const fallback = el.requestPointerLock();
+      if (fallback && typeof fallback.catch === 'function') fallback.catch(() => {});
     } catch {
-      // Ignore pointer lock rejection in embedded frames
+      // Ignore pointer lock rejection
     }
   }
 }
@@ -364,8 +379,14 @@ document.addEventListener('pointerlockchange', () => {
     menuOverlay.classList.remove('hidden');
     keysDown.clear();
   } else if (pointerLocked) {
+    pointerLockWarmup = 2;
+    pendingYawDelta = 0;
     menuOverlay.classList.add('hidden');
   }
+});
+
+window.addEventListener('blur', () => {
+  keysDown.clear();
 });
 
 resumeBtn.addEventListener('click', lockPointer);
@@ -512,11 +533,34 @@ chatForm.addEventListener('submit', (e) => {
 });
 
 // Mouse & Keyboard events
+// Filter out Windows Chromium PointerLock cursor-warp spikes (e.g. sudden +/-400px single-frame jumps)
+const MAX_MOUSE_DELTA = 220;
+let lastMouseX = 0;
+let lastMouseY = 0;
+
 document.addEventListener('mousemove', (e) => {
   if (!pointerLocked) return;
+  if (pointerLockWarmup > 0) {
+    pointerLockWarmup--;
+    lastMouseX = 0;
+    lastMouseY = 0;
+    return;
+  }
+  const mx = e.movementX || 0;
+  const my = e.movementY || 0;
+
+  // Drop bogus OS cursor-recenter spikes (sudden huge jump disconnected from previous motion)
+  if (Math.abs(mx) > MAX_MOUSE_DELTA && Math.abs(lastMouseX) < 60) return;
+  if (Math.abs(my) > MAX_MOUSE_DELTA && Math.abs(lastMouseY) < 60) return;
+
+  const clampedX = Math.max(-MAX_MOUSE_DELTA, Math.min(MAX_MOUSE_DELTA, mx));
+  const clampedY = Math.max(-MAX_MOUSE_DELTA, Math.min(MAX_MOUSE_DELTA, my));
+  lastMouseX = clampedX;
+  lastMouseY = clampedY;
+
   const factor = 0.00072 * settings.sens;
-  const dyaw = -e.movementX * factor;
-  const dpitch = -e.movementY * factor;
+  const dyaw = -clampedX * factor;
+  const dpitch = -clampedY * factor;
   physics.yaw += dyaw;
   physics.pitch = Math.max(-Math.PI * 0.485, Math.min(Math.PI * 0.485, physics.pitch + dpitch));
   pendingYawDelta += dyaw;
@@ -550,8 +594,16 @@ document.addEventListener('keydown', (e) => {
 
   if (!pointerLocked) return;
 
-  if (code === 'Space') {
+  // Prevent browser shortcuts & Chinese IME candidate popups while playing
+  if (
+    code === 'Space' || code === 'KeyW' || code === 'KeyA' || code === 'KeyS' || code === 'KeyD' ||
+    code === 'ControlLeft' || code === 'ShiftLeft' || code === 'Tab' ||
+    code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight'
+  ) {
     e.preventDefault();
+  }
+
+  if (code === 'Space') {
     if (!keysDown.has('Space')) jumpPressedQueued = true;
   }
 
