@@ -1,11 +1,13 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { createMaterials, createTiledBoxGeometry, createSkyDome, createSkyEnvironment } from './textures.js?v=9';
+import { createMaterials, createTiledBoxGeometry, createSkyDome, createSkyEnvironment } from './textures.js?v=10';
 import { BhopPhysics, TICK_DT } from './physics.js?v=9';
 import { MAPS } from './maps.js';
 import { sfx } from './audio.js?v=8';
 import { createKnifeViewmodel, KNIFE_SKINS } from './viewmodel.js?v=8';
 import { MultiplayerClient } from './net.js?v=7';
 import { GhostRecorder, GhostPlayer, GHOST_HZ } from './ghost.js?v=7';
+import { UltraPostFX } from './postfx.js?v=10';
+import { createWorldAtmosphere } from './worldfx.js?v=10';
 
 const STORAGE_KEY = 'nmsl_bhop_v1_';
 
@@ -62,7 +64,7 @@ const settings = loadJSON('settings', {
   hidePlayers: false,
   showGhost: true,
   mobileAssist: true,
-  highQuality: !isCoarsePointer,
+  quality: isCoarsePointer ? 'standard' : 'ultra',
   muted: false,
   touchMode: isCoarsePointer,
   nick: randomNick(),
@@ -72,7 +74,9 @@ if (typeof settings.touchMode !== 'boolean') settings.touchMode = isCoarsePointe
 if (typeof settings.hidePlayers !== 'boolean') settings.hidePlayers = false;
 if (typeof settings.showGhost !== 'boolean') settings.showGhost = true;
 if (typeof settings.mobileAssist !== 'boolean') settings.mobileAssist = true;
-if (typeof settings.highQuality !== 'boolean') settings.highQuality = !isCoarsePointer;
+if (!['ultra', 'high', 'standard'].includes(settings.quality)) {
+  settings.quality = isCoarsePointer ? 'standard' : 'ultra';
+}
 if (!KNIFE_SKINS[settings.knifeSkin]) settings.knifeSkin = 'fade';
 if (!settings.nick || settings.nick === 'Player') {
   settings.nick = randomNick();
@@ -127,7 +131,7 @@ const fovSlider = document.getElementById('fovSlider');
 const fovNum = document.getElementById('fovNum');
 const touchToggle = document.getElementById('touchToggle');
 const mobileAssistToggle = document.getElementById('mobileAssistToggle');
-const highQualityToggle = document.getElementById('highQualityToggle');
+const qualitySelect = document.getElementById('qualitySelect');
 const autoToggle = document.getElementById('autoToggle');
 const vmToggle = document.getElementById('vmToggle');
 const knifeSkinSelect = document.getElementById('knifeSkinSelect');
@@ -179,30 +183,37 @@ scene.fog = new THREE.FogExp2(0xbed5ec, 0.000125);
 const camera = new THREE.PerspectiveCamera(settings.fov, window.innerWidth / window.innerHeight, 2, 24000);
 scene.add(camera);
 
-// Classic bright Source daylight lighting + crisp player-following directional shadow frustum
-const hemiLight = new THREE.HemisphereLight(0xf0f7ff, 0x526173, 0.82);
+// Classic bright Source 2 daylight lighting + player-following 4K directional shadow frustum
+const hemiLight = new THREE.HemisphereLight(0xa6d4ff, 0x6b5f52, 0.78);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight(0xfff6e5, 1.38);
+const sunLight = new THREE.DirectionalLight(0xfff5e0, 1.55);
 sunLight.position.set(1100, 2100, 850);
 sunLight.shadow.mapSize.set(2048, 2048);
 sunLight.shadow.camera.near = 200;
 sunLight.shadow.camera.far = 5600;
-sunLight.shadow.camera.left = -1500;
-sunLight.shadow.camera.right = 1500;
-sunLight.shadow.camera.top = 1500;
-sunLight.shadow.camera.bottom = -1500;
-sunLight.shadow.bias = -0.00045;
-sunLight.shadow.normalBias = 2.2;
+sunLight.shadow.camera.left = -1400;
+sunLight.shadow.camera.right = 1400;
+sunLight.shadow.camera.top = 1400;
+sunLight.shadow.camera.bottom = -1400;
+sunLight.shadow.bias = -0.00038;
+sunLight.shadow.normalBias = 1.8;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
-const fillLight = new THREE.DirectionalLight(0xa8ccf0, 0.36);
-fillLight.position.set(-1400, 900, -1600);
+const fillLight = new THREE.DirectionalLight(0x8ec5fc, 0.45);
+fillLight.position.set(-1400, 950, -1600);
 scene.add(fillLight);
+
+// Subtle camera-space specular glint light so the VFX butterfly knife gleams crisply while spinning
+const knifeGlintLight = new THREE.PointLight(0xfff4e0, 1.35, 85, 1.4);
+knifeGlintLight.position.set(14, 10, -8);
+camera.add(knifeGlintLight);
 
 scene.add(createSkyDome());
 const skyEnvRT = createSkyEnvironment(renderer);
+const postFX = new UltraPostFX(renderer);
+const atmosphere = createWorldAtmosphere(scene);
 
 // World-space impact/boost 3D spark bursts
 const WORLD_PARTICLES = 64;
@@ -227,7 +238,7 @@ wpPoints.frustumCulled = false;
 scene.add(wpPoints);
 
 function spawnWorldBurst(x, y, z, hexColor, count = 12, speed = 150) {
-  if (!settings.highQuality) return;
+  if (settings.quality === 'standard') return;
   const col = new THREE.Color(hexColor);
   for (let i = 0; i < count; i++) {
     const p = wpPool[wpCursor];
@@ -279,16 +290,36 @@ function updateWorldParticles(dt) {
 }
 
 function applyGraphicsQuality() {
-  const high = Boolean(settings.highQuality);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, high ? 2 : 1.35));
-  renderer.shadowMap.enabled = high;
-  sunLight.castShadow = high;
-  scene.environment = high ? skyEnvRT.texture : null;
-  if (!high) {
+  const q = settings.quality;
+  const isUltra = q === 'ultra';
+  const isHighOrUltra = q === 'ultra' || q === 'high';
+
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isUltra ? 2 : isHighOrUltra ? 1.75 : 1.25));
+  renderer.shadowMap.enabled = isHighOrUltra;
+  sunLight.castShadow = isHighOrUltra;
+
+  const desiredShadowRes = isUltra ? Math.min(4096, renderer.capabilities.maxTextureSize || 2048) : 2048;
+  if (sunLight.shadow.mapSize.width !== desiredShadowRes) {
+    sunLight.shadow.mapSize.set(desiredShadowRes, desiredShadowRes);
+    if (sunLight.shadow.map) {
+      sunLight.shadow.map.dispose();
+      sunLight.shadow.map = null;
+    }
+  }
+
+  scene.environment = isHighOrUltra ? skyEnvRT.texture : null;
+  knifeGlintLight.visible = isHighOrUltra;
+  atmosphere.setVisible(isHighOrUltra);
+  postFX.enabled = isUltra;
+
+  if (!isHighOrUltra) {
     speedVignette.style.opacity = '0';
   }
   if (typeof materials !== 'undefined' && materials) {
-    Object.values(materials).forEach((m) => { m.needsUpdate = true; });
+    Object.values(materials).forEach((m) => {
+      m.normalScale.set(isHighOrUltra ? (isUltra ? 1.0 : 0.75) : 0.0, isHighOrUltra ? (isUltra ? 1.0 : 0.75) : 0.0);
+      m.needsUpdate = true;
+    });
   }
   renderer.shadowMap.needsUpdate = true;
 }
@@ -650,7 +681,7 @@ function syncMenuControls() {
   fovNum.textContent = String(settings.fov);
   touchToggle.checked = settings.touchMode;
   mobileAssistToggle.checked = settings.mobileAssist;
-  highQualityToggle.checked = settings.highQuality;
+  qualitySelect.value = settings.quality;
   autoToggle.checked = settings.autoBhop;
   hidePlayersToggle.checked = settings.hidePlayers;
   ghostToggle.checked = settings.showGhost;
@@ -670,8 +701,8 @@ mobileAssistToggle.addEventListener('change', () => {
   applyTouchMode();
 });
 
-highQualityToggle.addEventListener('change', () => {
-  settings.highQuality = highQualityToggle.checked;
+qualitySelect.addEventListener('change', () => {
+  settings.quality = qualitySelect.value;
   persistSettings();
   applyGraphicsQuality();
 });
@@ -1640,21 +1671,22 @@ function tickFrame(now) {
   camera.rotation.y = physics.yaw;
   camera.rotation.x = physics.pitch;
 
-  // Dynamic speed FOV kick + high-speed edge vignette (PC High Quality)
+  // Dynamic speed FOV kick + high-speed edge vignette + quantized 4K sun shadow tracking
   const curSpd = physics.getHorizSpeed();
-  if (settings.highQuality) {
-    const speedRatio = Math.max(0, Math.min(1, (curSpd - 420) / 600));
+  const isHighOrUltra = settings.quality === 'ultra' || settings.quality === 'high';
+  const speedRatio = isHighOrUltra ? Math.max(0, Math.min(1, (curSpd - 420) / 600)) : 0;
+
+  if (isHighOrUltra) {
     const targetFov = settings.fov + speedRatio * 9;
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov += (targetFov - camera.fov) * Math.min(1, frameDt * 8);
       camera.updateProjectionMatrix();
     }
-    speedVignette.style.opacity = (speedRatio * 0.75).toFixed(3);
+    speedVignette.style.opacity = (speedRatio * 0.62).toFixed(3);
 
-    // Keep sun shadow frustum quantized around player so shadows stay razor-sharp across the entire map
-    const qx = Math.round(rx / 32) * 32;
-    const qy = Math.round(ry / 32) * 32;
-    const qz = Math.round(rz / 32) * 32;
+    const qx = Math.round(rx / 16) * 16;
+    const qy = Math.round(ry / 16) * 16;
+    const qz = Math.round(rz / 16) * 16;
     sunLight.position.set(qx + 1100, qy + 2100, qz + 850);
     sunLight.target.position.set(qx, qy, qz);
     sunLight.target.updateMatrixWorld();
@@ -1663,6 +1695,7 @@ function tickFrame(now) {
     camera.updateProjectionMatrix();
   }
 
+  atmosphere.update(frameDt, rx, ry, rz);
   updateWorldParticles(frameDt);
 
   // Update CS knife viewmodel
@@ -1690,7 +1723,7 @@ function tickFrame(now) {
   });
 
   updateLiveHud();
-  renderer.render(scene, camera);
+  postFX.render(scene, camera, speedRatio);
   requestAnimationFrame(tickFrame);
 }
 

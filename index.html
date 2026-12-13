@@ -827,7 +827,7 @@
 
   .settings-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 10px;
   }
 
@@ -1120,12 +1120,19 @@
           <option value="emerald">伽马绿宝石 · Emerald</option>
         </select>
       </div>
+      <div class="setting-box">
+        <div class="setting-row"><span>画面品质</span></div>
+        <select id="qualitySelect">
+          <option value="ultra" selected>极致 Ultra (PC推荐)</option>
+          <option value="high">高画质 High</option>
+          <option value="standard">流畅 Standard (手机)</option>
+        </select>
+      </div>
     </div>
 
     <div class="toggle-row">
       <label><input type="checkbox" id="touchToggle"> 触屏操控模式（手机/平板自动开启）</label>
       <label><input type="checkbox" id="mobileAssistToggle" checked> 手机难度优化（自动连跳锁 · 边缘容错 · 易加速）</label>
-      <label><input type="checkbox" id="highQualityToggle" checked> 高画质特效（实时阴影 · PBR 反光 · 动态速度感）</label>
       <label><input type="checkbox" id="autoToggle" checked> 自动连跳（按住空格/跳跃键连跳）</label>
       <label><input type="checkbox" id="ghostToggle" checked> 全服第一幽灵回放 (G)</label>
       <label><input type="checkbox" id="hidePlayersToggle"> 隐藏其他玩家 (H)</label>
@@ -1157,6 +1164,6 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=9"></script>
+<script type="module" src="./src/main.js?v=10"></script>
 </body>
 </html>
