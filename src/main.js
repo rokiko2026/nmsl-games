@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { createMaterials, createTiledBoxGeometry, createSurfRampGeometry, createLadderMesh, createSkyDome, createSkyEnvironment } from './textures.js?v=14';
-import { BhopPhysics, TICK_DT } from './physics.js?v=14';
+import { BhopPhysics, TICK_DT } from './physics.js?v=15';
 import { MAPS } from './maps.js?v=14';
 import { sfx } from './audio.js?v=8';
 import { createKnifeViewmodel, KNIFE_SKINS } from './viewmodel.js?v=8';
@@ -731,9 +731,13 @@ function updateHudStatic() {
   hudStage.textContent = `Stage ${currentStage}/${currentMap.stages.length}`;
   const rec = records[currentMap.id];
   hudPb.textContent = rec && rec.bestTime ? `PB ${formatTime(rec.bestTime)}` : 'PB --:--.--';
-  const modeLabel = currentMap.mode === 'kz' ? 'KZ' : currentMap.mode === 'surf' ? 'SURF' : (settings.autoBhop ? 'AUTO' : 'SCROLL');
-  const assistTag = physics.cvars.mobileAssist ? ' · 手机辅助' : '';
-  hudStatusPill.textContent = `${modeLabel} · ${settings.airAccel}AA · 无限速${assistTag}`;
+  if (currentMap.mode === 'kz') {
+    hudStatusPill.textContent = 'KZ (GOKZ) · 100AA · 6.5A · 5.2F';
+  } else {
+    const modeLabel = currentMap.mode === 'surf' ? 'SURF' : (settings.autoBhop ? 'AUTO' : 'SCROLL');
+    const assistTag = physics.cvars.mobileAssist ? ' · 手机辅助' : '';
+    hudStatusPill.textContent = `${modeLabel} · ${settings.airAccel}AA · 无限速${assistTag}`;
+  }
 }
 
 function renderMapCards() {
@@ -1471,11 +1475,15 @@ document.addEventListener('mousemove', (e) => {
 });
 
 window.addEventListener('wheel', (e) => {
+  if (e.ctrlKey) {
+    // Prevent accidental browser zoom if Ctrl + wheel happens
+    e.preventDefault();
+  }
   if (!pointerLocked) return;
   if (e.deltaY !== 0) {
     jumpPressedQueued = true;
   }
-}, { passive: true });
+}, { passive: false });
 
 document.addEventListener('keydown', (e) => {
   if (chatOpen) {
@@ -1501,7 +1509,7 @@ document.addEventListener('keydown', (e) => {
   // Prevent browser shortcuts & Chinese IME candidate popups while playing
   if (
     code === 'Space' || code === 'KeyW' || code === 'KeyA' || code === 'KeyS' || code === 'KeyD' ||
-    code === 'KeyC' || code === 'ControlLeft' || code === 'ControlRight' || code === 'ShiftLeft' || code === 'Tab' ||
+    code === 'KeyC' || code === 'ShiftLeft' || code === 'ShiftRight' || code === 'Tab' ||
     code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight'
   ) {
     e.preventDefault();
@@ -1778,7 +1786,7 @@ function updateLiveHud() {
   keyEls.s.classList.toggle('on', keysDown.has('KeyS'));
   keyEls.d.classList.toggle('on', keysDown.has('KeyD'));
   keyEls.jump.classList.toggle('on', keysDown.has('Space'));
-  keyEls.crouch.classList.toggle('on', keysDown.has('ControlLeft') || keysDown.has('ControlRight') || keysDown.has('ShiftLeft') || keysDown.has('KeyC'));
+  keyEls.crouch.classList.toggle('on', keysDown.has('ShiftLeft') || keysDown.has('ShiftRight') || keysDown.has('KeyC'));
 }
 
 // Main 128Hz fixed-timestep game loop with render interpolation
@@ -1800,7 +1808,7 @@ function tickFrame(now) {
       const forward = Math.max(-1, Math.min(1, kForward + touchJoyForward));
       const side = Math.max(-1, Math.min(1, kSide + touchJoySide));
       const jumpHeld = keysDown.has('Space') || touchJumpHeld || touchHopLock;
-      const crouch = keysDown.has('ControlLeft') || keysDown.has('ControlRight') || keysDown.has('ShiftLeft') || keysDown.has('KeyC') || touchCrouch;
+      const crouch = keysDown.has('ShiftLeft') || keysDown.has('ShiftRight') || keysDown.has('KeyC') || touchCrouch;
 
       // Distribute accumulated mouse/touch yaw smoothly across ticks in this frame
       const remainingTicks = Math.max(1, Math.floor(accumulator / TICK_DT));

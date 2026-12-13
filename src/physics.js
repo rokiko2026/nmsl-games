@@ -58,6 +58,7 @@ export class BhopPhysics {
     this.coyoteTimer = 0;
     this.jumpBuffer = 0;
     this.stepDist = 0;
+    this.preStrafeBonus = 0;
     this.lastJumpGain = 0;
     this.syncGood = 0;
     this.syncTotal = 0;
@@ -133,15 +134,17 @@ export class BhopPhysics {
     this.eyeOffset += (targetEye - this.eyeOffset) * 0.35;
   }
 
-  applyFriction(dt) {
+  applyFriction(dt, frictionOverride = null, stopSpeedOverride = null) {
     const speed = this.getHorizSpeed();
     if (speed < 0.1) {
       this.vx = 0;
       this.vz = 0;
       return;
     }
-    const control = speed < this.cvars.stopSpeed ? this.cvars.stopSpeed : speed;
-    const drop = control * this.cvars.friction * dt;
+    const fric = frictionOverride !== null ? frictionOverride : this.cvars.friction;
+    const stopSpd = stopSpeedOverride !== null ? stopSpeedOverride : this.cvars.stopSpeed;
+    const control = speed < stopSpd ? stopSpd : speed;
+    const drop = control * fric * dt;
     let newSpeed = speed - drop;
     if (newSpeed < 0) newSpeed = 0;
     const scale = newSpeed / speed;
@@ -202,10 +205,13 @@ export class BhopPhysics {
       wishSpeed = maxSpeed;
     }
 
-    const wantJump = (this.cvars.autoBhop && input.jumpHeld) || this.jumpBuffer > 0;
     const assist = Boolean(this.cvars.mobileAssist);
     const isSurf = Boolean(this.cvars.isSurfMap);
     const isKz = Boolean(this.cvars.isKzMap);
+
+    // CS KZ (GOKZ / KZT) disables auto-bhop (manual jump/scroll timing only!)
+    const allowAutoBhop = isKz ? false : this.cvars.autoBhop;
+    const wantJump = (allowAutoBhop && input.jumpHeld) || this.jumpBuffer > 0;
 
     // Check KZ Climbable Ladders first
     const ladder = this.findTouchingLadder(solids);
@@ -250,11 +256,17 @@ export class BhopPhysics {
       this.onLadder = false;
     }
 
-    const effectiveJumpVel = assist ? Math.max(this.cvars.jumpVel, 316) : this.cvars.jumpVel;
-    let effectiveAirAccel = this.cvars.airAccel;
-    if (isSurf) effectiveAirAccel = Math.max(effectiveAirAccel, 260);
-    if (assist) effectiveAirAccel = Math.max(effectiveAirAccel, 380);
-    const effectiveAirCap = assist ? 36 : this.cvars.airWishCap;
+    // Authentic CS KZ (GOKZ / KZT) physics specs vs BHOP / SURF:
+    // KZ: sv_accelerate 6.5, sv_friction 5.2, sv_stopspeed 75, sv_airaccelerate 100, sv_jump_impulse 301.993
+    const effectiveJumpVel = isKz ? 301.993 : (assist ? Math.max(this.cvars.jumpVel, 316) : this.cvars.jumpVel);
+    const effectiveGroundAccel = isKz ? 6.5 : this.cvars.groundAccel;
+    const effectiveFriction = isKz ? 5.2 : this.cvars.friction;
+    const effectiveStopSpeed = isKz ? 75 : this.cvars.stopSpeed;
+
+    let effectiveAirAccel = isKz ? 100 : this.cvars.airAccel;
+    if (!isKz && isSurf) effectiveAirAccel = Math.max(effectiveAirAccel, 260);
+    if (!isKz && assist) effectiveAirAccel = Math.max(effectiveAirAccel, 380);
+    const effectiveAirCap = (!isKz && assist) ? 36 : this.cvars.airWishCap;
     const effectiveGrace = assist ? 0.62 : this.cvars.bhopGraceTime;
     const canCoyoteJump = !this.grounded && this.coyoteTimer > 0 && this.vy <= 40;
     let jumpedThisTick = false;
@@ -268,6 +280,7 @@ export class BhopPhysics {
         this.bhopPadTime = 0;
         this.coyoteTimer = 0;
         this.jumpBuffer = 0;
+        this.preStrafeBonus = 0;
         this.jumps++;
         jumpedThisTick = true;
 
@@ -289,13 +302,23 @@ export class BhopPhysics {
         this.lastJumpGain = Math.round(this.getHorizSpeed() - speedBefore);
         if (callbacks && callbacks.onJump) callbacks.onJump(this.getHorizSpeed());
       } else {
-        this.applyFriction(dt);
+        this.applyFriction(dt, effectiveFriction, effectiveStopSpeed);
+        // Authentic CS KZ smooth ground pre-strafe (ramping 250 -> 276 u/s while turning cleanly with W+A/W+D)
         let groundWish = wishSpeed;
-        if (isKz && !this.crouching && input.forward !== 0 && input.side !== 0 && Math.abs(input.yawDelta) > 0.0001) {
-          groundWish = 276;
+        if (isKz) {
+          const diagonal = !this.crouching && input.forward !== 0 && input.side !== 0;
+          const turnMatch = diagonal && (input.side * input.yawDelta < -0.0001);
+          if (turnMatch) {
+            this.preStrafeBonus = Math.min(26, this.preStrafeBonus + 95 * dt);
+          } else {
+            this.preStrafeBonus = Math.max(0, this.preStrafeBonus - 140 * dt);
+          }
+          if (wishSpeed > 0 && !this.crouching) {
+            groundWish = this.cvars.maxWalkSpeed + this.preStrafeBonus;
+          }
         }
         if (groundWish > 0) {
-          this.accelerate(wishX, wishZ, groundWish, this.cvars.groundAccel, dt);
+          this.accelerate(wishX, wishZ, groundWish, effectiveGroundAccel, dt);
         }
         const spd = this.getHorizSpeed();
         if (spd > 60) {
@@ -308,11 +331,12 @@ export class BhopPhysics {
       }
     } else {
       if (this.coyoteTimer > 0) this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+      this.preStrafeBonus = 0;
       const speedBefore = this.getHorizSpeed();
       if (wishSpeed > 0) {
         this.airAccelerate(wishX, wishZ, this.cvars.maxWalkSpeed, effectiveAirAccel, dt, effectiveAirCap);
       }
-      if (assist && input.side !== 0 && input.side * input.yawDelta < -0.0001) {
+      if (!isKz && assist && input.side !== 0 && input.side * input.yawDelta < -0.0001) {
         const spd = this.getHorizSpeed();
         if (spd > 180) {
           const boost = 1 + 0.12 * dt;
