@@ -450,6 +450,167 @@ function buildSurfGlacial() {
   };
 }
 
+// ==================== SCENIC BEGINNER KZ MAP (W + SPACE FRIENDLY!) ====================
+
+function buildKzPineValley() {
+  // kz_pine_valley — Peaceful alpine village, waterfall, pine treehouses & summit bell pavilion
+  // Designed for 100% plain W + Space climbing (no air-strafe speed-stacking, no orange timeout pads!)
+  const blocks = [];
+
+  function addPineTree(x, baseY, z, scale = 1.0) {
+    const th = Math.round(110 * scale);
+    blocks.push(box(x, baseY + th, z, Math.round(22 * scale), th, Math.round(22 * scale), 'woodDark', { noCollide: true }));
+    blocks.push(box(x, baseY + Math.round(135 * scale), z, Math.round(120 * scale), Math.round(52 * scale), Math.round(120 * scale), 'foliage', { noCollide: true }));
+    blocks.push(box(x, baseY + Math.round(182 * scale), z, Math.round(92 * scale), Math.round(50 * scale), Math.round(92 * scale), 'foliage', { noCollide: true }));
+    blocks.push(box(x, baseY + Math.round(224 * scale), z, Math.round(58 * scale), Math.round(46 * scale), Math.round(58 * scale), 'foliage', { noCollide: true }));
+  }
+
+  function addLanternPost(x, baseY, z) {
+    blocks.push(box(x, baseY + 62, z, 10, 62, 10, 'woodDark', { noCollide: true }));
+    blocks.push(box(x, baseY + 76, z, 18, 16, 18, 'lantern', { noCollide: true }));
+    blocks.push(box(x, baseY + 82, z, 26, 6, 26, 'roof', { noCollide: true }));
+  }
+
+  // ---- ENVIRONMENT BACKDROP: Turquoise Alpine Lake & Surrounding Mountain Slopes ----
+  blocks.push(box(-400, -28, -1200, 4400, 12, 4200, 'water', { noCollide: true }));
+  // Surrounding grassy shorebanks & mountain backdrop hills
+  blocks.push(box(0, -10, 260, 1400, 80, 560, 'grass'));
+  blocks.push(box(-980, 40, -680, 680, 160, 1500, 'grass'));
+  blocks.push(box(860, 60, -820, 680, 180, 1600, 'grass'));
+  blocks.push(box(-120, 320, -2550, 2400, 420, 680, 'stone')); // Grand waterfall cliff backdrop (front face z = -2210)
+  blocks.push(box(-120, 344, -2550, 2420, 24, 700, 'grass'));  // Lush grassy cliff crown (front face z = -2200)
+
+  // Scenic pine trees framing the lake & village
+  addPineTree(-340, -10, 140, 1.15);
+  addPineTree(330, -10, 160, 1.25);
+  addPineTree(-420, -10, -20, 0.95);
+  addPineTree(410, -10, -80, 1.1);
+  addPineTree(-780, 40, -320, 1.35);
+  addPineTree(-760, 40, -820, 1.45);
+  addPineTree(680, 60, -450, 1.3);
+  addPineTree(720, 60, -980, 1.4);
+
+  // ---------- STAGE 1: 湖畔木栈道 Lakeside Pier & Stepping Stones (y: 0 -> 104) ----------
+  blocks.push(box(0, 0, 0, 340, 36, 280, 'start', { stage: 1 }));
+  // Wooden pier railings & welcoming lanterns
+  addLanternPost(-150, 0, -110);
+  addLanternPost(150, 0, -110);
+
+  // Relaxed stone & cedar dock steps across the shimmering lake (gaps ~70-95u, height +24..28u)
+  blocks.push(box(0, 16, -270, 160, 56, 130, 'wood'));
+  blocks.push(box(120, 40, -460, 150, 72, 130, 'stone'));
+  blocks.push(box(0, 64, -660, 150, 96, 130, 'wood'));
+  blocks.push(box(-110, 88, -860, 150, 120, 130, 'stone'));
+  addLanternPost(-170, 88, -860);
+
+  // Village Cottage 1 (Stage 2 on its wide porch/deck at y = 104)
+  blocks.push(box(0, 104, -1110, 280, 140, 240, 'plaster'));
+  blocks.push(box(0, 108, -1110, 296, 12, 256, 'stage', { stage: 2, spawnYaw: 0 })); // Stage 2 Cottage Deck!
+  addLanternPost(126, 108, -1210);
+
+  // ---------- STAGE 2: 村庄屋檐 Village Rooftops & Timber Bridge (y: 108 -> 204) ----------
+  // Hop up to Cottage 2 terracotta roof -> stone garden wall -> wooden suspension bridge
+  blocks.push(box(150, 136, -1350, 180, 168, 160, 'plaster'));
+  blocks.push(box(150, 146, -1350, 200, 14, 180, 'roof'));
+  blocks.push(box(20, 168, -1580, 190, 200, 160, 'plaster'));
+  blocks.push(box(20, 178, -1580, 210, 14, 180, 'roof'));
+  addLanternPost(110, 178, -1580);
+
+  // Cozy village side house (pure scenery!)
+  blocks.push(box(-290, 130, -1380, 200, 170, 200, 'plaster'));
+  blocks.push(box(-290, 152, -1380, 224, 24, 224, 'roof'));
+  addPineTree(-320, -10, -1160, 1.1);
+
+  // Rustic wooden footbridge steps leading up to Waterfall Overlook
+  blocks.push(box(-120, 196, -1800, 150, 24, 140, 'wood'));
+  blocks.push(box(-20, 204, -2030, 300, 48, 240, 'stage', { stage: 3, spawnYaw: 0 })); // Stage 3 Waterfall Overlook!
+  addLanternPost(-150, 204, -2120);
+
+  // ---------- STAGE 3: 飞瀑青石 Cascading Waterfall & Mossy Boulders (y: 204 -> 344) ----------
+  // Shimmering turquoise waterfall pouring down the stone cliff at x = 220!
+  blocks.push(box(220, 344, -2196, 160, 376, 18, 'water', { noCollide: true }));
+  blocks.push(box(220, -18, -2110, 280, 16, 180, 'water', { noCollide: true })); // Splash pool
+
+  // Wide, easy mossy cliff boulders right beside the waterfall (+32u steps, plain W+Space!)
+  blocks.push(box(-170, 236, -2100, 150, 44, 140, 'stone'));
+  blocks.push(box(-330, 268, -2100, 150, 44, 140, 'stone'));
+  blocks.push(box(-470, 300, -2100, 150, 44, 140, 'stone'));
+  // Friendly wooden cliff ladder right on the front face of Stage 4 (z = -2176) up to y = 352!
+  blocks.push(ladder(-470, 300, -2174, 56, 56, 14, 0, 1));
+
+  // Stage 4 Waterfall Crest Meadow (y = 344, front face z = -2180, turning right along +X into Pine Canopy!)
+  blocks.push(box(-470, 344, -2320, 320, 48, 280, 'stage', { stage: 4, spawnYaw: -Math.PI / 2 }));
+  addLanternPost(-340, 344, -2210);
+
+  // ---------- STAGE 4: 松林树屋栈道 Pine Canopy Treehouses (y: 344 -> 464) ----------
+  // Giant pine trees along the cliff ridge with wooden treehouse decks wrapped around them!
+  addPineTree(-170, 344, -2450, 1.55);
+  blocks.push(box(-170, 376, -2320, 176, 24, 156, 'wood'));
+  addLanternPost(-170, 376, -2385);
+
+  addPineTree(100, 344, -2460, 1.65);
+  blocks.push(box(100, 408, -2320, 176, 24, 156, 'wood'));
+
+  addPineTree(370, 344, -2440, 1.7);
+  blocks.push(box(370, 438, -2300, 176, 24, 156, 'wood'));
+  addLanternPost(370, 438, -2365);
+
+  // Stage 5 Ancient Ruins Archway (y = 464, turning toward +Z along eastern ridge!)
+  blocks.push(box(660, 464, -2280, 300, 48, 280, 'stage', { stage: 5, spawnYaw: Math.PI }));
+  // Scenic mossy stone archway framing Stage 5
+  blocks.push(pillar(520, 464, -2160, 36, 180, 36, 'stone'));
+  blocks.push(pillar(800, 464, -2160, 36, 180, 36, 'stone'));
+  blocks.push(pillar(660, 644, -2160, 316, 32, 44, 'stone'));
+
+  // ---------- STAGE 5: 古道石阶 Ancient Mountain Ruins (y: 464 -> 572) ----------
+  // Scenic stepped stone slabs curving gently back along the high eastern ridge (+28..32u steps)
+  blocks.push(box(660, 492, -1950, 164, 36, 140, 'stone'));
+  blocks.push(box(780, 520, -1740, 160, 36, 140, 'stone'));
+  addLanternPost(845, 520, -1740);
+  blocks.push(box(640, 548, -1530, 160, 36, 140, 'stone'));
+  blocks.push(box(720, 572, -1260, 300, 48, 280, 'stage', { stage: 6, spawnYaw: Math.PI })); // Stage 6 Summit Base!
+  addPineTree(910, 480, -1340, 1.3);
+
+  // ---------- STAGE 6: 山顶钟亭 Summit Bell Pavilion (y: 572 -> 660) ----------
+  // Final scenic wooden steps + triumphant arrival at the Golden Summit Bell Pavilion!
+  blocks.push(box(720, 600, -1000, 160, 28, 130, 'wood'));
+  blocks.push(box(620, 630, -800, 160, 28, 130, 'wood'));
+  addLanternPost(556, 630, -800);
+
+  // Grand Golden Summit Bell Pavilion (END ZONE at y = 660!)
+  blocks.push(box(720, 660, -480, 420, 48, 380, 'end'));
+  // Pavilion timber pillars & warm terracotta pagoda roof overlooking the whole valley!
+  blocks.push(pillar(530, 660, -650, 28, 210, 28, 'woodDark'));
+  blocks.push(pillar(910, 660, -650, 28, 210, 28, 'woodDark'));
+  blocks.push(pillar(530, 660, -310, 28, 210, 28, 'woodDark'));
+  blocks.push(pillar(910, 660, -310, 28, 210, 28, 'woodDark'));
+  blocks.push(box(720, 892, -480, 480, 28, 440, 'roof'));
+  blocks.push(box(720, 920, -480, 340, 28, 300, 'roof'));
+  blocks.push(box(720, 948, -480, 160, 28, 140, 'roof'));
+  // Glowing golden summit bell lantern hanging in the center of the pavilion
+  blocks.push(box(720, 820, -480, 44, 52, 44, 'lantern', { noCollide: true }));
+
+  return {
+    id: 'kz_pine_valley',
+    name: 'kz_pine_valley',
+    mode: 'kz',
+    theme: 'classic',
+    label: '松林山谷 · 风景入门',
+    tier: 'KZ · Tier 1 入门',
+    desc: '轻松风景向入门 KZ：无需叠加速，纯 W+空格 即可畅爬！穿越碧蓝湖畔木栈道、红瓦村屋檐、飞瀑青石、松林树屋与古道石阶，登顶山顶钟亭俯瞰全景。',
+    killY: -36,
+    stages: [
+      { stage: 1, x: 0,    y: 2,   z: 50,    yaw: 0 },
+      { stage: 2, x: 0,    y: 110, z: -1110, yaw: 0 },
+      { stage: 3, x: -20,  y: 206, z: -2030, yaw: 0 },
+      { stage: 4, x: -470, y: 346, z: -2320, yaw: -Math.PI / 2 },
+      { stage: 5, x: 660,  y: 466, z: -2280, yaw: Math.PI },
+      { stage: 6, x: 720,  y: 574, z: -1260, yaw: Math.PI }
+    ],
+    blocks
+  };
+}
+
 // ==================== KZ EPIC MEGA-MAP (10 STAGES · 0u -> 2240u) ====================
 
 function buildKzOdyssey() {
@@ -649,5 +810,6 @@ export const MAPS = [
   buildSurfMesa(),
   buildSurfKitsune(),
   buildSurfGlacial(),
+  buildKzPineValley(),
   buildKzOdyssey()
 ];

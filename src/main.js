@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { createMaterials, createTiledBoxGeometry, createSurfRampGeometry, createLadderMesh, createSkyDome, createSkyEnvironment } from './textures.js?v=13';
-import { BhopPhysics, TICK_DT } from './physics.js?v=13';
-import { MAPS } from './maps.js?v=13';
+import { createMaterials, createTiledBoxGeometry, createSurfRampGeometry, createLadderMesh, createSkyDome, createSkyEnvironment } from './textures.js?v=14';
+import { BhopPhysics, TICK_DT } from './physics.js?v=14';
+import { MAPS } from './maps.js?v=14';
 import { sfx } from './audio.js?v=8';
 import { createKnifeViewmodel, KNIFE_SKINS } from './viewmodel.js?v=8';
 import { MultiplayerClient } from './net.js?v=7';

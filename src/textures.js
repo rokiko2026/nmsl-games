@@ -466,6 +466,123 @@ export function createMaterials() {
       color: 0xe2e8f0,
       roughness: 0.28,
       metalness: 0.85
+    }),
+    // Scenic Alpine Valley natural PBR materials for kz_pine_valley!
+    grass: mkMat(makeCanvasTexture((ctx, s) => {
+      ctx.fillStyle = '#4c8f46';
+      ctx.fillRect(0, 0, s, s);
+      for (let i = 0; i < 3600; i++) {
+        const x = (i * 197 + (i % 11) * 23) % s;
+        const y = (i * 313 + (i % 13) * 19) % s;
+        ctx.fillStyle = i % 3 === 0 ? '#5ea652' : i % 3 === 1 ? '#3d7a39' : '#6cb85c';
+        ctx.fillRect(x, y, 3, 6);
+      }
+      // Subtle sun-dappled moss patches
+      for (let i = 0; i < 16; i++) {
+        const cx = (i * 157 + 40) % s, cy = (i * 229 + 30) % s, r = 36 + (i % 4) * 18;
+        const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
+        g.addColorStop(0, 'rgba(134, 200, 96, 0.24)');
+        g.addColorStop(1, 'rgba(134, 200, 96, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+      }
+    }).tex, 0.92, 0.02),
+    stone: mkMat(makeCanvasTexture((ctx, s) => {
+      ctx.fillStyle = '#7c807c';
+      ctx.fillRect(0, 0, s, s);
+      // Natural stonework courses
+      const rows = 8;
+      const rh = s / rows;
+      for (let r = 0; r < rows; r++) {
+        const cols = 4;
+        const cw = s / cols;
+        const off = (r % 2) * (cw / 2);
+        for (let c = -1; c <= cols; c++) {
+          const shade = 112 + ((r * 17 + c * 31) & 31);
+          ctx.fillStyle = `rgb(${shade}, ${shade + 3}, ${shade - 2})`;
+          ctx.fillRect(c * cw + off + 2, r * rh + 2, cw - 4, rh - 4);
+        }
+      }
+      // Subtle moss & stone grain
+      for (let i = 0; i < 1400; i++) {
+        const x = (i * 223) % s, y = (i * 359) % s;
+        ctx.fillStyle = i % 7 === 0 ? 'rgba(74, 130, 68, 0.22)' : 'rgba(0,0,0,0.06)';
+        ctx.fillRect(x, y, 4, 4);
+      }
+    }).tex, 0.88, 0.05),
+    wood: mkMat(makeCanvasTexture((ctx, s) => {
+      ctx.fillStyle = '#9c6b3f';
+      ctx.fillRect(0, 0, s, s);
+      const planks = 6;
+      const ph = s / planks;
+      for (let p = 0; p < planks; p++) {
+        const tone = p % 2 === 0 ? '#a47244' : '#916137';
+        ctx.fillStyle = tone;
+        ctx.fillRect(0, p * ph + 2, s, ph - 4);
+        // Wood grain streaks
+        ctx.strokeStyle = 'rgba(58, 32, 12, 0.18)';
+        ctx.lineWidth = 2;
+        for (let g = 0; g < 5; g++) {
+          const gy = p * ph + 10 + g * (ph / 5.5);
+          ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(s, gy + ((p + g) % 3) - 1); ctx.stroke();
+        }
+        ctx.fillStyle = '#523218';
+        ctx.fillRect(0, p * ph, s, 3);
+      }
+    }).tex, 0.80, 0.04),
+    woodDark: mkMat(makeCanvasTexture((ctx, s) => {
+      ctx.fillStyle = '#593a22';
+      ctx.fillRect(0, 0, s, s);
+      for (let i = 0; i < 900; i++) {
+        const x = (i * 193) % s, y = (i * 271) % s;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,215,175,0.05)' : 'rgba(0,0,0,0.14)';
+        ctx.fillRect(x, y, 3, 18);
+      }
+    }).tex, 0.88, 0.03),
+    roof: mkMat(makeCanvasTexture((ctx, s) => {
+      ctx.fillStyle = '#b44c34';
+      ctx.fillRect(0, 0, s, s);
+      const rows = 10;
+      const rh = s / rows;
+      for (let r = 0; r < rows; r++) {
+        ctx.fillStyle = r % 2 === 0 ? '#bf533a' : '#a8442d';
+        ctx.fillRect(0, r * rh + 2, s, rh - 4);
+        ctx.fillStyle = 'rgba(65, 20, 10, 0.35)';
+        ctx.fillRect(0, r * rh, s, 4);
+      }
+    }).tex, 0.72, 0.08),
+    plaster: mkMat(makeCanvasTexture((ctx, s) => {
+      ctx.fillStyle = '#e7dfd0';
+      ctx.fillRect(0, 0, s, s);
+      for (let i = 0; i < 1200; i++) {
+        const x = (i * 179) % s, y = (i * 293) % s;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(120,100,75,0.06)';
+        ctx.fillRect(x, y, 4, 4);
+      }
+      // Half-timbered rustic wood framing along edges
+      ctx.strokeStyle = '#5c3c24';
+      ctx.lineWidth = 14;
+      ctx.strokeRect(7, 7, s - 14, s - 14);
+    }).tex, 0.86, 0.02),
+    foliage: new THREE.MeshStandardMaterial({
+      color: 0x2d6a42,
+      roughness: 0.9,
+      metalness: 0.02
+    }),
+    water: new THREE.MeshStandardMaterial({
+      color: 0x2bb8d6,
+      roughness: 0.12,
+      metalness: 0.25,
+      emissive: 0x0c6b82,
+      emissiveIntensity: 0.22,
+      transparent: true,
+      opacity: 0.84
+    }),
+    lantern: new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.45,
+      roughness: 0.25
     })
   };
 }

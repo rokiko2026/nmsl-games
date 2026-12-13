@@ -93,7 +93,7 @@ export class BhopPhysics {
     const maxY = y + HULL.STAND_H - 0.05;
     for (let i = 0; i < solids.length; i++) {
       const b = solids[i];
-      if (b.shape === 'ramp' || b.type === 'ladder') continue;
+      if (b.shape === 'ramp' || b.type === 'ladder' || b.noCollide) continue;
       if (x + hw > b.minX && x - hw < b.maxX &&
           z + hw > b.minZ && z - hw < b.maxZ &&
           maxY > b.minY && minY < b.maxY) {
@@ -605,7 +605,7 @@ export class BhopPhysics {
 
     for (let i = 0; i < solids.length; i++) {
       const b = solids[i];
-      if (b.shape === 'ramp' || b.type === 'ladder') continue;
+      if (b.shape === 'ramp' || b.type === 'ladder' || b.noCollide) continue;
       if (maxY <= b.minY || minY >= b.maxY) continue;
       if (maxZ <= b.minZ || minZ >= b.maxZ) continue;
       if (this.x + hw > b.minX && this.x - hw < b.maxX) {
@@ -625,7 +625,7 @@ export class BhopPhysics {
 
     for (let i = 0; i < solids.length; i++) {
       const b = solids[i];
-      if (b.shape === 'ramp' || b.type === 'ladder') continue;
+      if (b.shape === 'ramp' || b.type === 'ladder' || b.noCollide) continue;
       if (maxY <= b.minY || minY >= b.maxY) continue;
       if (maxX <= b.minX || minX >= b.maxX) continue;
       if (this.z + hw > b.minZ && this.z - hw < b.maxZ) {
@@ -646,7 +646,7 @@ export class BhopPhysics {
     let landed = false;
     for (let i = 0; i < solids.length; i++) {
       const b = solids[i];
-      if (b.shape === 'ramp' || b.type === 'ladder') continue;
+      if (b.shape === 'ramp' || b.type === 'ladder' || b.noCollide) continue;
       if (maxX <= b.minX || minX >= b.maxX) continue;
       if (maxZ <= b.minZ || minZ >= b.maxZ) continue;
 
@@ -677,7 +677,7 @@ export class BhopPhysics {
 
     for (let i = 0; i < solids.length; i++) {
       const b = solids[i];
-      if (b.shape === 'ramp' || b.type === 'ladder') continue;
+      if (b.shape === 'ramp' || b.type === 'ladder' || b.noCollide) continue;
       if (maxX <= b.minX || minX >= b.maxX) continue;
       if (maxZ <= b.minZ || minZ >= b.maxZ) continue;
       if (Math.abs(this.y - b.maxY) <= 1.2) {
