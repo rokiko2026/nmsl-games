@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 
-function makeCanvasTexture(drawFn, size = 256) {
+function makeCanvasTexture(drawFn, size = 512, isColor = true) {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -10,34 +10,35 @@ function makeCanvasTexture(drawFn, size = 256) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
+  if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 }
 
 function drawDevGrid(ctx, s, opts) {
-  const { base, sub, gridMajor, gridMinor, border, accent, label, stripes } = opts;
+  const { base, sub, gridMajor, gridMinor, border, accent, label, stripes, chevron } = opts;
 
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, s, s);
 
-  // Subtle checkerboard quadrant variation (authentic Hammer dev feel)
+  // Subtle Hammer checkerboard quadrants
   ctx.fillStyle = sub;
   ctx.fillRect(0, 0, s / 2, s / 2);
   ctx.fillRect(s / 2, s / 2, s / 2, s / 2);
 
-  // Fine noise grain
-  ctx.fillStyle = 'rgba(255,255,255,0.025)';
-  for (let i = 0; i < 160; i++) {
-    const x = (i * 73) % s;
-    const y = (i * 137) % s;
-    ctx.fillRect(x, y, 2, 2);
+  // Rich subtle concrete micro-texture (deterministic pseudo-noise)
+  for (let i = 0; i < 900; i++) {
+    const x = (i * 197 + (i % 7) * 31) % s;
+    const y = (i * 313 + (i % 11) * 19) % s;
+    const sz = (i % 3) + 1;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.032)' : 'rgba(0,0,0,0.04)';
+    ctx.fillRect(x, y, sz, sz);
   }
 
-  // Minor grid (8x8 subdivisions -> 16u per cell on a 128u tile)
+  // Minor grid (8x8 subdivisions -> 16u per cell)
   ctx.strokeStyle = gridMinor;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 1.5;
   const step = s / 8;
   for (let i = 1; i < 8; i++) {
     const p = i * step + 0.5;
@@ -45,9 +46,16 @@ function drawDevGrid(ctx, s, opts) {
     ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(s, p); ctx.stroke();
   }
 
-  // Mid crosshairs
+  // Major crosshairs with subtle dark recess shadow
+  ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(s / 2 + 1, 0); ctx.lineTo(s / 2 + 1, s);
+  ctx.moveTo(0, s / 2 + 1); ctx.lineTo(s, s / 2 + 1);
+  ctx.stroke();
+
   ctx.strokeStyle = gridMajor;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.moveTo(s / 2, 0); ctx.lineTo(s / 2, s);
   ctx.moveTo(0, s / 2); ctx.lineTo(s, s / 2);
@@ -56,8 +64,8 @@ function drawDevGrid(ctx, s, opts) {
   if (stripes) {
     ctx.save();
     ctx.strokeStyle = stripes;
-    ctx.lineWidth = 10;
-    for (let k = -s; k < s * 2; k += 36) {
+    ctx.lineWidth = 18;
+    for (let k = -s; k < s * 2; k += 64) {
       ctx.beginPath();
       ctx.moveTo(k, 0);
       ctx.lineTo(k + s, s);
@@ -66,127 +74,195 @@ function drawDevGrid(ctx, s, opts) {
     ctx.restore();
   }
 
-  // Outer Hammer tile border
-  ctx.strokeStyle = border;
-  ctx.lineWidth = 4;
-  ctx.strokeRect(2, 2, s - 4, s - 4);
+  if (chevron) {
+    ctx.save();
+    ctx.strokeStyle = chevron;
+    ctx.lineWidth = 12;
+    ctx.lineCap = 'round';
+    for (let y = 96; y < s; y += 160) {
+      ctx.beginPath();
+      ctx.moveTo(s * 0.25, y + 48);
+      ctx.lineTo(s * 0.5, y);
+      ctx.lineTo(s * 0.75, y + 48);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
-  // Inner subtle highlight bevel
+  // Outer panel seam + recessed bevel
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, s - 8, s - 8);
+
+  // Inner specular highlight trim
   ctx.strokeStyle = accent;
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(6, 6, s - 12, s - 12);
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(12, 12, s - 24, s - 24);
+
+  // Corner precision ticks (classic Hammer measure aesthetic)
+  ctx.fillStyle = accent;
+  const corner = 24;
+  ctx.fillRect(14, 14, corner, 3); ctx.fillRect(14, 14, 3, corner);
+  ctx.fillRect(s - 14 - corner, 14, corner, 3); ctx.fillRect(s - 17, 14, 3, corner);
+  ctx.fillRect(14, s - 17, corner, 3); ctx.fillRect(14, s - 14 - corner, 3, corner);
+  ctx.fillRect(s - 14 - corner, s - 17, corner, 3); ctx.fillRect(s - 17, s - 14 - corner, 3, corner);
 
   if (label) {
     ctx.fillStyle = accent;
-    ctx.font = 'bold 18px monospace';
+    ctx.font = 'bold 30px ui-monospace, Consolas, monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText(label, 12, 10);
+    ctx.fillText(label, 24, 22);
   }
 }
 
+function createDevBumpTexture() {
+  return makeCanvasTexture((ctx, s) => {
+    ctx.fillStyle = '#909090';
+    ctx.fillRect(0, 0, s, s);
+
+    // Micro concrete roughness bumps
+    for (let i = 0; i < 1200; i++) {
+      const x = (i * 223 + (i % 9) * 29) % s;
+      const y = (i * 359 + (i % 13) * 17) % s;
+      ctx.fillStyle = i % 2 === 0 ? '#a4a4a4' : '#7c7c7c';
+      ctx.fillRect(x, y, 2, 2);
+    }
+
+    // Recessed grid grooves
+    ctx.strokeStyle = '#555555';
+    ctx.lineWidth = 2;
+    const step = s / 8;
+    for (let i = 1; i < 8; i++) {
+      const p = i * step + 0.5;
+      ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, s); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(s, p); ctx.stroke();
+    }
+
+    // Deeper center seam & outer tile bevel groove
+    ctx.strokeStyle = '#383838';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(s / 2, 0); ctx.lineTo(s / 2, s);
+    ctx.moveTo(0, s / 2); ctx.lineTo(s, s / 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#262626';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, s - 10, s - 10);
+
+    ctx.strokeStyle = '#c8c8c8';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(13, 13, s - 26, s - 26);
+  }, 512, false);
+}
+
 export function createMaterials() {
+  const bumpMap = createDevBumpTexture();
+
   const greyTex = makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
-    base: '#6f757d',
-    sub: '#686e76',
-    gridMinor: 'rgba(255,255,255,0.08)',
-    gridMajor: 'rgba(255,255,255,0.22)',
-    border: '#3e434a',
-    accent: 'rgba(255,255,255,0.38)',
+    base: '#717882',
+    sub: '#69707a',
+    gridMinor: 'rgba(255,255,255,0.09)',
+    gridMajor: 'rgba(255,255,255,0.26)',
+    border: '#3b4048',
+    accent: 'rgba(255,255,255,0.42)',
     label: '128'
   }));
 
   const orangeTex = makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
-    base: '#d9761f',
-    sub: '#ce6d19',
-    gridMinor: 'rgba(0,0,0,0.12)',
-    gridMajor: 'rgba(255,244,225,0.28)',
-    border: '#7c3c09',
-    accent: 'rgba(255,240,210,0.45)',
+    base: '#de781f',
+    sub: '#d26d18',
+    gridMinor: 'rgba(0,0,0,0.13)',
+    gridMajor: 'rgba(255,246,230,0.32)',
+    border: '#7c3a08',
+    accent: 'rgba(255,242,216,0.52)',
     label: 'BHOP'
   }));
 
   const stageTex = makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
-    base: '#4e637a',
-    sub: '#475b70',
-    gridMinor: 'rgba(255,255,255,0.08)',
-    gridMajor: 'rgba(255,255,255,0.24)',
-    border: '#2b3948',
-    accent: 'rgba(186,230,253,0.52)',
+    base: '#4d647d',
+    sub: '#455b73',
+    gridMinor: 'rgba(255,255,255,0.09)',
+    gridMajor: 'rgba(255,255,255,0.28)',
+    border: '#273545',
+    accent: 'rgba(186,230,253,0.58)',
     label: 'STAGE'
   }));
 
   const darkTex = makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
-    base: '#333942',
-    sub: '#2e333c',
-    gridMinor: 'rgba(255,255,255,0.05)',
-    gridMajor: 'rgba(255,255,255,0.14)',
-    border: '#1d2127',
-    accent: 'rgba(255,255,255,0.2)',
+    base: '#343b45',
+    sub: '#2f353f',
+    gridMinor: 'rgba(255,255,255,0.055)',
+    gridMajor: 'rgba(255,255,255,0.16)',
+    border: '#1a1f26',
+    accent: 'rgba(255,255,255,0.22)',
     label: ''
   }));
 
   const startTex = makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
-    base: '#1f9d60',
-    sub: '#1b8f57',
-    gridMinor: 'rgba(255,255,255,0.12)',
-    gridMajor: 'rgba(255,255,255,0.34)',
-    border: '#105c37',
-    accent: 'rgba(220,252,231,0.6)',
+    base: '#1fa364',
+    sub: '#1b945a',
+    gridMinor: 'rgba(255,255,255,0.14)',
+    gridMajor: 'rgba(255,255,255,0.38)',
+    border: '#0f5c37',
+    accent: 'rgba(220,252,231,0.68)',
     label: 'START'
   }));
 
   const endTex = makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
-    base: '#d99a1e',
-    sub: '#c98b16',
-    gridMinor: 'rgba(255,255,255,0.12)',
-    gridMajor: 'rgba(255,255,255,0.38)',
-    border: '#785009',
-    accent: 'rgba(254,249,195,0.7)',
-    stripes: 'rgba(255,255,255,0.14)',
+    base: '#de9d1e',
+    sub: '#ce8e16',
+    gridMinor: 'rgba(255,255,255,0.14)',
+    gridMajor: 'rgba(255,255,255,0.42)',
+    border: '#784e08',
+    accent: 'rgba(254,249,195,0.78)',
+    stripes: 'rgba(255,255,255,0.16)',
     label: 'END'
   }));
 
   const boostTex = makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
     base: '#0284c7',
     sub: '#0369a1',
-    gridMinor: 'rgba(255,255,255,0.12)',
-    gridMajor: 'rgba(224,242,254,0.4)',
+    gridMinor: 'rgba(255,255,255,0.14)',
+    gridMajor: 'rgba(224,242,254,0.42)',
     border: '#0c4a6e',
-    accent: 'rgba(186,230,253,0.75)',
-    stripes: 'rgba(125,211,252,0.22)',
+    accent: 'rgba(186,230,253,0.82)',
+    chevron: 'rgba(224,242,254,0.34)',
     label: 'BOOST'
   }));
 
   const wallTex = makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
-    base: '#545b64',
-    sub: '#4e555e',
-    gridMinor: 'rgba(255,255,255,0.06)',
-    gridMajor: 'rgba(255,255,255,0.18)',
-    border: '#31363d',
-    accent: 'rgba(255,255,255,0.26)',
+    base: '#545c67',
+    sub: '#4d5560',
+    gridMinor: 'rgba(255,255,255,0.07)',
+    gridMajor: 'rgba(255,255,255,0.2)',
+    border: '#2c3138',
+    accent: 'rgba(255,255,255,0.28)',
     label: ''
   }));
 
-  const mkMat = (map, rough = 0.82, emissive = 0x000000, emissiveIntensity = 0) =>
+  const mkMat = (map, rough = 0.78, metal = 0.08, emissive = 0x000000, emissiveIntensity = 0) =>
     new THREE.MeshStandardMaterial({
       map,
+      bumpMap,
+      bumpScale: 1.6,
       roughness: rough,
-      metalness: 0.05,
+      metalness: metal,
       emissive,
       emissiveIntensity
     });
 
   return {
-    grey: mkMat(greyTex, 0.85),
-    orange: mkMat(orangeTex, 0.78),
-    orangeWarn: mkMat(orangeTex, 0.7, 0xdc2626, 0.45),
-    stage: mkMat(stageTex, 0.82),
-    dark: mkMat(darkTex, 0.88),
-    wall: mkMat(wallTex, 0.88),
-    start: mkMat(startTex, 0.72, 0x10b981, 0.14),
-    end: mkMat(endTex, 0.68, 0xf59e0b, 0.2),
-    boost: mkMat(boostTex, 0.65, 0x38bdf8, 0.28)
+    grey: mkMat(greyTex, 0.80, 0.06),
+    orange: mkMat(orangeTex, 0.70, 0.10),
+    orangeWarn: mkMat(orangeTex, 0.62, 0.12, 0xef4444, 0.55),
+    stage: mkMat(stageTex, 0.74, 0.12),
+    dark: mkMat(darkTex, 0.82, 0.14),
+    wall: mkMat(wallTex, 0.84, 0.08),
+    start: mkMat(startTex, 0.66, 0.10, 0x10b981, 0.16),
+    end: mkMat(endTex, 0.60, 0.18, 0xf59e0b, 0.24),
+    boost: mkMat(boostTex, 0.56, 0.22, 0x38bdf8, 0.34)
   };
 }
 
@@ -194,7 +270,6 @@ export function createMaterials() {
 export function createTiledBoxGeometry(w, h, d, tileSize = 128) {
   const geo = new THREE.BoxGeometry(w, h, d);
   const uv = geo.attributes.uv;
-  // BoxGeometry face order: +X, -X, +Y, -Y, +Z, -Z (4 verts per face)
   const scales = [
     [d / tileSize, h / tileSize], // +X
     [d / tileSize, h / tileSize], // -X
@@ -214,25 +289,94 @@ export function createTiledBoxGeometry(w, h, d, tileSize = 128) {
   return geo;
 }
 
-// Crisp Source-style daylight sky dome
+// High-craft CS daylight sky dome with glowing sun disc, atmospheric scattering & painted soft clouds
 export function createSkyDome() {
   const canvas = document.createElement('canvas');
-  canvas.width = 16;
+  canvas.width = 1024;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
+
+  // Atmospheric gradient
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0.0, '#3a6fa8');
-  grad.addColorStop(0.35, '#72a4d4');
-  grad.addColorStop(0.52, '#c8dff2');
-  grad.addColorStop(0.58, '#dbe8f4');
-  grad.addColorStop(0.75, '#8fa3b8');
-  grad.addColorStop(1.0, '#4f5d6b');
+  grad.addColorStop(0.0, '#1e4d88');
+  grad.addColorStop(0.24, '#3d79be');
+  grad.addColorStop(0.46, '#8bbde6');
+  grad.addColorStop(0.54, '#d9eaf7');
+  grad.addColorStop(0.58, '#e8eef5');
+  grad.addColorStop(0.72, '#99adc2');
+  grad.addColorStop(1.0, '#495666');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 16, 512);
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // Soft sunlit cumulus cloud bands near horizon
+  const drawCloud = (cx, cy, rx, ry, alpha) => {
+    const cg = ctx.createRadialGradient(cx, cy, rx * 0.1, cx, cy, rx);
+    cg.addColorStop(0, `rgba(255, 253, 248, ${alpha})`);
+    cg.addColorStop(0.55, `rgba(235, 244, 252, ${alpha * 0.55})`);
+    cg.addColorStop(1, 'rgba(235, 244, 252, 0)');
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ry / rx);
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  for (let i = 0; i < 28; i++) {
+    const cx = (i * 173 + 60) % 1024;
+    const cy = 145 + (i % 5) * 24;
+    const rx = 55 + (i % 4) * 32;
+    const ry = 16 + (i % 3) * 9;
+    drawCloud(cx, cy, rx, ry, 0.34);
+  }
+
+  // Radiant golden afternoon sun disc + wide warm atmospheric glow
+  const sx = 670, sy = 128;
+  const sunGlow = ctx.createRadialGradient(sx, sy, 4, sx, sy, 175);
+  sunGlow.addColorStop(0, 'rgba(255, 252, 235, 1)');
+  sunGlow.addColorStop(0.08, 'rgba(255, 244, 204, 0.92)');
+  sunGlow.addColorStop(0.28, 'rgba(255, 232, 180, 0.32)');
+  sunGlow.addColorStop(1, 'rgba(255, 224, 170, 0)');
+  ctx.fillStyle = sunGlow;
+  ctx.fillRect(0, 0, 1024, 512);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const geo = new THREE.SphereGeometry(14000, 24, 16);
+  tex.needsUpdate = true;
+
+  const geo = new THREE.SphereGeometry(14000, 32, 20);
   const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, depthWrite: false, fog: false });
   return new THREE.Mesh(geo, mat);
+}
+
+// Procedural PBR environment map via PMREMGenerator (gives butterfly knife & metals realistic sky/sun reflections!)
+export function createSkyEnvironment(renderer) {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+
+  const envScene = new THREE.Scene();
+  envScene.add(createSkyDome());
+
+  // Bright overhead studio light panel for crisp metallic specular reflections on the knife
+  const panel1 = new THREE.Mesh(
+    new THREE.PlaneGeometry(4000, 4000),
+    new THREE.MeshBasicMaterial({ color: 0xfff8e6, side: THREE.DoubleSide })
+  );
+  panel1.position.set(1600, 3200, 1200);
+  panel1.lookAt(0, 0, 0);
+  envScene.add(panel1);
+
+  const panel2 = new THREE.Mesh(
+    new THREE.PlaneGeometry(3200, 3200),
+    new THREE.MeshBasicMaterial({ color: 0x7dd3fc, side: THREE.DoubleSide })
+  );
+  panel2.position.set(-2200, 1200, -1800);
+  panel2.lookAt(0, 0, 0);
+  envScene.add(panel2);
+
+  const envRT = pmrem.fromScene(envScene, 0.04);
+  pmrem.dispose();
+  return envRT;
 }

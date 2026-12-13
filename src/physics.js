@@ -22,6 +22,8 @@ export const DEFAULT_CVARS = {
   jumpVel: 302,        // ~57u jump height, ~0.755s airtime
   startSpeedCap: 290,  // Prevent pre-strafe speed exploits leaving Start Zone
   bhopGraceTime: 0.24, // Grace time on orange BHOP pad before teleporting to stage start
+  coyoteTime: 0.0,     // Edge forgiveness window (enabled in mobile assist mode)
+  mobileAssist: false, // Gentle air-strafe boost + extra grace time for touch play
   autoBhop: true
 };
 
@@ -49,6 +51,7 @@ export class BhopPhysics {
     this.grounded = false;
     this.groundBlock = null;
     this.bhopPadTime = 0;
+    this.coyoteTimer = 0;
     this.jumpBuffer = 0;
     this.stepDist = 0;
     this.lastJumpGain = 0;
@@ -147,8 +150,9 @@ export class BhopPhysics {
     this.vz += accelSpeed * wishZ;
   }
 
-  airAccelerate(wishX, wishZ, wishSpeed, accel, dt) {
-    const wishCap = Math.min(wishSpeed, this.cvars.airWishCap);
+  airAccelerate(wishX, wishZ, wishSpeed, accel, dt, capOverride = null) {
+    const cap = capOverride !== null ? capOverride : this.cvars.airWishCap;
+    const wishCap = Math.min(wishSpeed, cap);
     const currentSpeed = this.vx * wishX + this.vz * wishZ;
     const addSpeed = wishCap - currentSpeed;
     if (addSpeed <= 0) return;
@@ -191,23 +195,30 @@ export class BhopPhysics {
     }
 
     const wantJump = (this.cvars.autoBhop && input.jumpHeld) || this.jumpBuffer > 0;
+    const assist = Boolean(this.cvars.mobileAssist);
+    const effectiveJumpVel = assist ? Math.max(this.cvars.jumpVel, 316) : this.cvars.jumpVel;
+    const effectiveAirAccel = assist ? Math.max(this.cvars.airAccel, 380) : this.cvars.airAccel;
+    const effectiveAirCap = assist ? 36 : this.cvars.airWishCap;
+    const effectiveGrace = assist ? 0.62 : this.cvars.bhopGraceTime;
+    const canCoyoteJump = !this.grounded && this.coyoteTimer > 0 && this.vy <= 40;
     let jumpedThisTick = false;
 
-    if (this.grounded) {
+    if (this.grounded || (canCoyoteJump && wantJump)) {
       if (wantJump) {
-        // Frictionless BHOP takeoff!
+        // Frictionless BHOP takeoff (or mobile coyote-edge rescue jump)!
         const speedBefore = this.getHorizSpeed();
-        this.vy = this.cvars.jumpVel;
+        this.vy = effectiveJumpVel;
         this.grounded = false;
         this.groundBlock = null;
         this.bhopPadTime = 0;
+        this.coyoteTimer = 0;
         this.jumpBuffer = 0;
         this.jumps++;
         jumpedThisTick = true;
 
         // Apply slight air-accel even on jump tick (Source behavior)
         if (wishSpeed > 0) {
-          this.airAccelerate(wishX, wishZ, this.cvars.maxWalkSpeed, this.cvars.airAccel, dt);
+          this.airAccelerate(wishX, wishZ, this.cvars.maxWalkSpeed, effectiveAirAccel, dt, effectiveAirCap);
         }
         this.lastJumpGain = Math.round(this.getHorizSpeed() - speedBefore);
         if (callbacks && callbacks.onJump) callbacks.onJump(this.getHorizSpeed());
@@ -228,9 +239,19 @@ export class BhopPhysics {
       }
     } else {
       // Airborne: Source Air Strafing
+      if (this.coyoteTimer > 0) this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
       const speedBefore = this.getHorizSpeed();
       if (wishSpeed > 0) {
-        this.airAccelerate(wishX, wishZ, this.cvars.maxWalkSpeed, this.cvars.airAccel, dt);
+        this.airAccelerate(wishX, wishZ, this.cvars.maxWalkSpeed, effectiveAirAccel, dt, effectiveAirCap);
+      }
+      // Mobile assist: gentle forward momentum aid when strafing cleanly with touch keys
+      if (assist && input.side !== 0 && input.side * input.yawDelta < -0.0001) {
+        const spd = this.getHorizSpeed();
+        if (spd > 180 && spd < 720) {
+          const boost = 1 + 0.12 * dt;
+          this.vx *= boost;
+          this.vz *= boost;
+        }
       }
       // Track air-strafe sync when actively steering in air
       if (Math.abs(input.yawDelta) > 0.00015 && input.side !== 0) {
@@ -285,9 +306,14 @@ export class BhopPhysics {
         this.grounded = false;
         this.groundBlock = null;
         this.bhopPadTime = 0;
+        if (assist) this.coyoteTimer = 0.11;
       } else {
         this.groundBlock = support;
       }
+    }
+
+    if (this.grounded) {
+      this.coyoteTimer = assist ? 0.11 : this.cvars.coyoteTime;
     }
 
     if (landingImpact > 0 && callbacks && callbacks.onLand) {
@@ -315,7 +341,7 @@ export class BhopPhysics {
         if (callbacks && callbacks.onBoost) callbacks.onBoost(gb);
       } else if (gb.type === 'bhop') {
         this.bhopPadTime += dt;
-        if (this.bhopPadTime > this.cvars.bhopGraceTime) {
+        if (this.bhopPadTime > effectiveGrace) {
           this.bhopPadTime = 0;
           if (callbacks && callbacks.onBhopFail) callbacks.onBhopFail(gb);
         }

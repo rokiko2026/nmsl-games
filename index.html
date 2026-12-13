@@ -50,6 +50,17 @@
     height: 100%;
   }
 
+  /* High-speed edge vignette / speed feel overlay */
+  .speed-vignette {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 9;
+    opacity: 0;
+    background: radial-gradient(circle at 50% 50%, transparent 56%, rgba(56, 189, 248, 0.22) 86%, rgba(251, 191, 36, 0.32) 100%);
+    transition: opacity 0.12s linear;
+  }
+
   /* Crosshair */
   .crosshair {
     position: fixed;
@@ -968,6 +979,7 @@
 </head>
 <body>
 <div id="viewport"></div>
+<div class="speed-vignette" id="speedVignette" aria-hidden="true"></div>
 
 <!-- Center Crosshair -->
 <div class="crosshair" aria-hidden="true">
@@ -1072,6 +1084,7 @@
         <p>Source 128Hz 空中加速物理 · 经典灰橙训练图 · 支持电脑键鼠与手机触屏</p>
       </div>
       <div class="menu-actions">
+        <button class="btn-ghost" id="pcFsBtn" type="button">⛶ 全屏</button>
         <button class="btn-ghost" id="restartBtn" type="button">重开</button>
         <button class="btn-primary" id="resumeBtn" type="button">进入地图 →</button>
       </div>
@@ -1111,6 +1124,8 @@
 
     <div class="toggle-row">
       <label><input type="checkbox" id="touchToggle"> 触屏操控模式（手机/平板自动开启）</label>
+      <label><input type="checkbox" id="mobileAssistToggle" checked> 手机难度优化（自动连跳锁 · 边缘容错 · 易加速）</label>
+      <label><input type="checkbox" id="highQualityToggle" checked> 高画质特效（实时阴影 · PBR 反光 · 动态速度感）</label>
       <label><input type="checkbox" id="autoToggle" checked> 自动连跳（按住空格/跳跃键连跳）</label>
       <label><input type="checkbox" id="ghostToggle" checked> 全服第一幽灵回放 (G)</label>
       <label><input type="checkbox" id="hidePlayersToggle"> 隐藏其他玩家 (H)</label>
@@ -1136,12 +1151,12 @@
     </div>
 
     <div class="guide-box">
-      <b>电脑操作：</b>离开绿区自动计时；起跳后松开 W，按住 <kbd>Space</kbd>（或滚轮）连跳，空中按 <kbd>A</kbd>+左转、<kbd>D</kbd>+右转叠加速度。<kbd>R</kbd> 重开 · <kbd>1</kbd>/<kbd>2</kbd> 存读点 · <kbd>T</kbd> 公屏发言 · <kbd>G</kbd> 开关 WR 幽灵 · <kbd>H</kbd> 隐藏他人 · <kbd>F</kbd> 转刀。<br>
-      <b>手机操作：</b>左手使用 <b>W/A/S/D 方向键</b>（大号 <b>← A / D →</b> 支持拇指不抬起直接左右滑切，不误触 W 更易空中加速），右手空白区滑动转向；开启<b>「连跳锁」</b>可解放右手专心甩视角！
+      <b>电脑操作：</b>离开绿区自动计时；起跳后松开 W，按住 <kbd>Space</kbd>（或滚轮）连跳，空中按 <kbd>A</kbd>+左转、<kbd>D</kbd>+右转叠加速度。<kbd>R</kbd> 重开 · <kbd>1</kbd>/<kbd>2</kbd> 存读点 · <kbd>T</kbd> 公屏发言 · <kbd>G</kbd> 开关 WR 幽灵 · <kbd>H</kbd> 隐藏他人 · <kbd>F</kbd> 转刀 · 点右上 <b>⛶ 全屏</b> 或按 <kbd>F11</kbd> 全屏。<br>
+      <b>手机操作：</b>已默认开启<b>手机难度优化</b>（自动连跳锁、更高空速辅助、平台边缘容错与橙块 0.6s 宽限），左手 <b>← A / D →</b> 支持拇指左右滑切，右手划屏即可轻松加速！
     </div>
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=8"></script>
+<script type="module" src="./src/main.js?v=9"></script>
 </body>
 </html>

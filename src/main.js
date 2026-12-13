@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { createMaterials, createTiledBoxGeometry, createSkyDome } from './textures.js';
-import { BhopPhysics, TICK_DT } from './physics.js';
+import { createMaterials, createTiledBoxGeometry, createSkyDome, createSkyEnvironment } from './textures.js?v=9';
+import { BhopPhysics, TICK_DT } from './physics.js?v=9';
 import { MAPS } from './maps.js';
 import { sfx } from './audio.js?v=8';
 import { createKnifeViewmodel, KNIFE_SKINS } from './viewmodel.js?v=8';
@@ -61,6 +61,8 @@ const settings = loadJSON('settings', {
   knifeSkin: 'fade',
   hidePlayers: false,
   showGhost: true,
+  mobileAssist: true,
+  highQuality: !isCoarsePointer,
   muted: false,
   touchMode: isCoarsePointer,
   nick: randomNick(),
@@ -69,6 +71,8 @@ const settings = loadJSON('settings', {
 if (typeof settings.touchMode !== 'boolean') settings.touchMode = isCoarsePointer;
 if (typeof settings.hidePlayers !== 'boolean') settings.hidePlayers = false;
 if (typeof settings.showGhost !== 'boolean') settings.showGhost = true;
+if (typeof settings.mobileAssist !== 'boolean') settings.mobileAssist = true;
+if (typeof settings.highQuality !== 'boolean') settings.highQuality = !isCoarsePointer;
 if (!KNIFE_SKINS[settings.knifeSkin]) settings.knifeSkin = 'fade';
 if (!settings.nick || settings.nick === 'Player') {
   settings.nick = randomNick();
@@ -87,6 +91,7 @@ function persistRecords() {
 
 // DOM refs
 const container = document.getElementById('viewport');
+const speedVignette = document.getElementById('speedVignette');
 const hudMap = document.getElementById('hudMap');
 const hudStage = document.getElementById('hudStage');
 const hudTimer = document.getElementById('hudTimer');
@@ -112,6 +117,7 @@ const chatForm = document.getElementById('chatForm');
 const chatInput = document.getElementById('chatInput');
 const chatCancelBtn = document.getElementById('chatCancelBtn');
 const menuOverlay = document.getElementById('menuOverlay');
+const pcFsBtn = document.getElementById('pcFsBtn');
 const resumeBtn = document.getElementById('resumeBtn');
 const restartBtn = document.getElementById('restartBtn');
 const mapGrid = document.getElementById('mapGrid');
@@ -120,6 +126,8 @@ const sensNum = document.getElementById('sensNum');
 const fovSlider = document.getElementById('fovSlider');
 const fovNum = document.getElementById('fovNum');
 const touchToggle = document.getElementById('touchToggle');
+const mobileAssistToggle = document.getElementById('mobileAssistToggle');
+const highQualityToggle = document.getElementById('highQualityToggle');
 const autoToggle = document.getElementById('autoToggle');
 const vmToggle = document.getElementById('vmToggle');
 const knifeSkinSelect = document.getElementById('knifeSkinSelect');
@@ -155,33 +163,135 @@ const keyEls = {
   crouch: document.getElementById('kCrouch')
 };
 
-// Three.js scene setup
+// Three.js scene setup (with ACES Filmic tone mapping, soft sun shadows & PBR sky reflections)
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xb6cfe8);
-scene.fog = new THREE.FogExp2(0xbed5ec, 0.000145);
+scene.background = new THREE.Color(0x9fc4e8);
+scene.fog = new THREE.FogExp2(0xbed5ec, 0.000125);
 
 const camera = new THREE.PerspectiveCamera(settings.fov, window.innerWidth / window.innerHeight, 2, 24000);
 scene.add(camera);
 
-// Classic bright Source daylight lighting
-const hemiLight = new THREE.HemisphereLight(0xf0f7ff, 0x627082, 0.95);
+// Classic bright Source daylight lighting + crisp player-following directional shadow frustum
+const hemiLight = new THREE.HemisphereLight(0xf0f7ff, 0x526173, 0.82);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight(0xfff8ec, 1.15);
-sunLight.position.set(1200, 2600, 900);
+const sunLight = new THREE.DirectionalLight(0xfff6e5, 1.38);
+sunLight.position.set(1100, 2100, 850);
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.camera.near = 200;
+sunLight.shadow.camera.far = 5600;
+sunLight.shadow.camera.left = -1500;
+sunLight.shadow.camera.right = 1500;
+sunLight.shadow.camera.top = 1500;
+sunLight.shadow.camera.bottom = -1500;
+sunLight.shadow.bias = -0.00045;
+sunLight.shadow.normalBias = 2.2;
 scene.add(sunLight);
+scene.add(sunLight.target);
 
-const fillLight = new THREE.DirectionalLight(0xc2d8f0, 0.35);
+const fillLight = new THREE.DirectionalLight(0xa8ccf0, 0.36);
 fillLight.position.set(-1400, 900, -1600);
 scene.add(fillLight);
 
 scene.add(createSkyDome());
+const skyEnvRT = createSkyEnvironment(renderer);
+
+// World-space impact/boost 3D spark bursts
+const WORLD_PARTICLES = 64;
+const wpPos = new Float32Array(WORLD_PARTICLES * 3);
+const wpCol = new Float32Array(WORLD_PARTICLES * 3);
+const wpPool = Array.from({ length: WORLD_PARTICLES }, () => ({
+  active: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0.4, r: 1, g: 1, b: 1
+}));
+let wpCursor = 0;
+const wpGeo = new THREE.BufferGeometry();
+wpGeo.setAttribute('position', new THREE.BufferAttribute(wpPos, 3));
+wpGeo.setAttribute('color', new THREE.BufferAttribute(wpCol, 3));
+const wpPoints = new THREE.Points(wpGeo, new THREE.PointsMaterial({
+  size: 10,
+  vertexColors: true,
+  transparent: true,
+  opacity: 0.85,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false
+}));
+wpPoints.frustumCulled = false;
+scene.add(wpPoints);
+
+function spawnWorldBurst(x, y, z, hexColor, count = 12, speed = 150) {
+  if (!settings.highQuality) return;
+  const col = new THREE.Color(hexColor);
+  for (let i = 0; i < count; i++) {
+    const p = wpPool[wpCursor];
+    wpCursor = (wpCursor + 1) % WORLD_PARTICLES;
+    const ang = Math.random() * Math.PI * 2;
+    const sp = (0.35 + Math.random() * 0.65) * speed;
+    p.active = true;
+    p.x = x + (Math.random() - 0.5) * 18;
+    p.y = y + 4;
+    p.z = z + (Math.random() - 0.5) * 18;
+    p.vx = Math.cos(ang) * sp;
+    p.vy = 70 + Math.random() * 140;
+    p.vz = Math.sin(ang) * sp;
+    p.maxLife = 0.28 + Math.random() * 0.25;
+    p.life = p.maxLife;
+    p.r = col.r; p.g = col.g; p.b = col.b;
+  }
+}
+
+function updateWorldParticles(dt) {
+  let any = false;
+  for (let i = 0; i < WORLD_PARTICLES; i++) {
+    const p = wpPool[i];
+    const pi = i * 3;
+    if (p.active) {
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.active = false;
+        wpPos[pi] = 99999; wpPos[pi + 1] = 99999; wpPos[pi + 2] = 99999;
+      } else {
+        any = true;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.z += p.vz * dt;
+        p.vy -= 420 * dt;
+        const a = p.life / p.maxLife;
+        wpPos[pi] = p.x; wpPos[pi + 1] = p.y; wpPos[pi + 2] = p.z;
+        wpCol[pi] = p.r * a; wpCol[pi + 1] = p.g * a; wpCol[pi + 2] = p.b * a;
+      }
+    } else {
+      wpPos[pi] = 99999; wpPos[pi + 1] = 99999; wpPos[pi + 2] = 99999;
+    }
+  }
+  wpPoints.visible = any;
+  if (any) {
+    wpGeo.attributes.position.needsUpdate = true;
+    wpGeo.attributes.color.needsUpdate = true;
+  }
+}
+
+function applyGraphicsQuality() {
+  const high = Boolean(settings.highQuality);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, high ? 2 : 1.35));
+  renderer.shadowMap.enabled = high;
+  sunLight.castShadow = high;
+  scene.environment = high ? skyEnvRT.texture : null;
+  if (!high) {
+    speedVignette.style.opacity = '0';
+  }
+  if (typeof materials !== 'undefined' && materials) {
+    Object.values(materials).forEach((m) => { m.needsUpdate = true; });
+  }
+  renderer.shadowMap.needsUpdate = true;
+}
 
 const materials = createMaterials();
 const viewmodel = createKnifeViewmodel(settings.knifeSkin);
@@ -233,12 +343,21 @@ function isPlaying() {
   return pointerLocked;
 }
 
+function syncPhysicsAssist() {
+  physics.cvars.mobileAssist = Boolean(settings.touchMode && settings.mobileAssist);
+  updateHudStatic();
+}
+
 function applyTouchMode() {
   document.body.classList.toggle('touch-mode', settings.touchMode);
   if (settings.touchMode && document.pointerLockElement) {
     document.exitPointerLock();
   }
-  if (!settings.touchMode) {
+  if (settings.touchMode && settings.mobileAssist) {
+    touchHopLock = true;
+    tHopLockBtn.classList.add('active');
+    tHopLockBtn.textContent = '连跳锁: 开';
+  } else if (!settings.touchMode) {
     touchJoyForward = 0;
     touchJoySide = 0;
     touchJumpHeld = false;
@@ -249,6 +368,7 @@ function applyTouchMode() {
     tCrouchBtn.classList.remove('active');
     tJumpBtn.classList.remove('active');
   }
+  syncPhysicsAssist();
 }
 
 // Chat system (multiplayer live chat + local commands)
@@ -433,10 +553,12 @@ function loadMap(index, announce = true) {
 
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(b.cx, b.topY - b.h / 2, b.cz);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     mapGroup.add(mesh);
     blockMeshes.set(b, mesh);
 
-    // Subtle translucent corner beacon framing for Start / End zones
+    // Crisp glowing corner pillars & zone frame for Start / End zones
     if (b.type === 'start' || b.type === 'end') {
       const col = b.type === 'start' ? 0x34d399 : 0xfbbf24;
       const beamGeo = new THREE.BoxGeometry(b.w + 4, 8, b.d + 4);
@@ -450,6 +572,24 @@ function loadMap(index, announce = true) {
       frame.position.set(b.cx, b.topY + 6, b.cz);
       mapGroup.add(frame);
       zoneBeacons.push(frame);
+
+      const postGeo = new THREE.CylinderGeometry(3.5, 5, 110, 8);
+      const postMat = new THREE.MeshBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity: 0.42,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const corners = [
+        [b.minX + 10, b.minZ + 10], [b.maxX - 10, b.minZ + 10],
+        [b.minX + 10, b.maxZ - 10], [b.maxX - 10, b.maxZ - 10]
+      ];
+      corners.forEach(([px, pz]) => {
+        const post = new THREE.Mesh(postGeo, postMat);
+        post.position.set(px, b.topY + 55, pz);
+        mapGroup.add(post);
+      });
     }
   });
 
@@ -472,7 +612,8 @@ function updateHudStatic() {
   hudStage.textContent = `Stage ${currentStage}/${currentMap.stages.length}`;
   const rec = records[currentMap.id];
   hudPb.textContent = rec && rec.bestTime ? `PB ${formatTime(rec.bestTime)}` : 'PB --:--.--';
-  hudStatusPill.textContent = `${settings.autoBhop ? 'AUTO' : 'SCROLL'} · ${settings.airAccel}AA · 128T`;
+  const assistTag = physics.cvars.mobileAssist ? ' · 手机辅助' : '';
+  hudStatusPill.textContent = `${settings.autoBhop ? 'AUTO' : 'SCROLL'} · ${settings.airAccel}AA · 128T${assistTag}`;
 }
 
 function renderMapCards() {
@@ -508,6 +649,8 @@ function syncMenuControls() {
   fovSlider.value = String(settings.fov);
   fovNum.textContent = String(settings.fov);
   touchToggle.checked = settings.touchMode;
+  mobileAssistToggle.checked = settings.mobileAssist;
+  highQualityToggle.checked = settings.highQuality;
   autoToggle.checked = settings.autoBhop;
   hidePlayersToggle.checked = settings.hidePlayers;
   ghostToggle.checked = settings.showGhost;
@@ -516,8 +659,44 @@ function syncMenuControls() {
   muteToggle.checked = !settings.muted;
   aaSelect.value = String(settings.airAccel);
   nickInput.value = settings.nick;
+  applyGraphicsQuality();
   applyTouchMode();
   updateHudStatic();
+}
+
+mobileAssistToggle.addEventListener('change', () => {
+  settings.mobileAssist = mobileAssistToggle.checked;
+  persistSettings();
+  applyTouchMode();
+});
+
+highQualityToggle.addEventListener('change', () => {
+  settings.highQuality = highQualityToggle.checked;
+  persistSettings();
+  applyGraphicsQuality();
+});
+
+// PC & Cross-device Fullscreen Toggle
+function syncFullscreenBtn() {
+  const isFs = Boolean(document.fullscreenElement);
+  pcFsBtn.textContent = isFs ? '✕ 退出全屏' : '⛶ 全屏';
+}
+
+function toggleFullscreen() {
+  if (!document.documentElement.requestFullscreen) return;
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen().catch(() => {});
+  } else {
+    document.exitFullscreen().catch(() => {});
+  }
+}
+
+if (!document.documentElement.requestFullscreen) {
+  pcFsBtn.style.display = 'none';
+} else {
+  pcFsBtn.addEventListener('click', toggleFullscreen);
+  document.addEventListener('fullscreenchange', syncFullscreenBtn);
+  syncFullscreenBtn();
 }
 
 hidePlayersToggle.addEventListener('change', () => {
@@ -1194,12 +1373,16 @@ const physicsCallbacks = {
   },
   onLand(impact) {
     sfx.land(impact);
+    if (impact > 220) {
+      spawnWorldBurst(physics.x, physics.y, physics.z, 0xe2e8f0, 8, 120);
+    }
   },
   onStep() {
     sfx.step();
   },
   onBoost() {
     sfx.boost();
+    spawnWorldBurst(physics.x, physics.y, physics.z, 0x38bdf8, 22, 260);
     showBanner('BOOST!', '#38bdf8', 0.7);
   },
   onBhopFail(block) {
@@ -1457,11 +1640,36 @@ function tickFrame(now) {
   camera.rotation.y = physics.yaw;
   camera.rotation.x = physics.pitch;
 
+  // Dynamic speed FOV kick + high-speed edge vignette (PC High Quality)
+  const curSpd = physics.getHorizSpeed();
+  if (settings.highQuality) {
+    const speedRatio = Math.max(0, Math.min(1, (curSpd - 420) / 600));
+    const targetFov = settings.fov + speedRatio * 9;
+    if (Math.abs(camera.fov - targetFov) > 0.05) {
+      camera.fov += (targetFov - camera.fov) * Math.min(1, frameDt * 8);
+      camera.updateProjectionMatrix();
+    }
+    speedVignette.style.opacity = (speedRatio * 0.75).toFixed(3);
+
+    // Keep sun shadow frustum quantized around player so shadows stay razor-sharp across the entire map
+    const qx = Math.round(rx / 32) * 32;
+    const qy = Math.round(ry / 32) * 32;
+    const qz = Math.round(rz / 32) * 32;
+    sunLight.position.set(qx + 1100, qy + 2100, qz + 850);
+    sunLight.target.position.set(qx, qy, qz);
+    sunLight.target.updateMatrixWorld();
+  } else if (Math.abs(camera.fov - settings.fov) > 0.05) {
+    camera.fov = settings.fov;
+    camera.updateProjectionMatrix();
+  }
+
+  updateWorldParticles(frameDt);
+
   // Update CS knife viewmodel
   const sideInput = Math.max(-1, Math.min(1, (keysDown.has('KeyD') ? 1 : 0) - (keysDown.has('KeyA') ? 1 : 0) + touchJoySide));
   viewmodel.update(frameDt, {
     grounded: physics.grounded,
-    horizSpeed: physics.getHorizSpeed(),
+    horizSpeed: curSpd,
     vy: physics.vy,
     yawDelta: tickYawDelta,
     sideMove: sideInput
