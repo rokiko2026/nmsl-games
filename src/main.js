@@ -7,7 +7,7 @@ import { createKnifeViewmodel, KNIFE_SKINS } from './viewmodel.js?v=8';
 import { MultiplayerClient } from './net.js?v=7';
 import { GhostRecorder, GhostPlayer, GHOST_HZ } from './ghost.js?v=7';
 import { UltraPostFX } from './postfx.js?v=10';
-import { createWorldAtmosphere } from './worldfx.js?v=10';
+import { createWorldAtmosphere } from './worldfx.js?v=11';
 
 const STORAGE_KEY = 'nmsl_bhop_v1_';
 
@@ -64,6 +64,7 @@ const settings = loadJSON('settings', {
   hidePlayers: false,
   showGhost: true,
   mobileAssist: true,
+  autoFullscreen: !isCoarsePointer,
   quality: isCoarsePointer ? 'standard' : 'ultra',
   muted: false,
   touchMode: isCoarsePointer,
@@ -74,6 +75,7 @@ if (typeof settings.touchMode !== 'boolean') settings.touchMode = isCoarsePointe
 if (typeof settings.hidePlayers !== 'boolean') settings.hidePlayers = false;
 if (typeof settings.showGhost !== 'boolean') settings.showGhost = true;
 if (typeof settings.mobileAssist !== 'boolean') settings.mobileAssist = true;
+if (typeof settings.autoFullscreen !== 'boolean') settings.autoFullscreen = !isCoarsePointer;
 if (!['ultra', 'high', 'standard'].includes(settings.quality)) {
   settings.quality = isCoarsePointer ? 'standard' : 'ultra';
 }
@@ -129,6 +131,7 @@ const sensSlider = document.getElementById('sensSlider');
 const sensNum = document.getElementById('sensNum');
 const fovSlider = document.getElementById('fovSlider');
 const fovNum = document.getElementById('fovNum');
+const autoFsToggle = document.getElementById('autoFsToggle');
 const touchToggle = document.getElementById('touchToggle');
 const mobileAssistToggle = document.getElementById('mobileAssistToggle');
 const qualitySelect = document.getElementById('qualitySelect');
@@ -679,6 +682,7 @@ function syncMenuControls() {
   sensNum.textContent = settings.sens.toFixed(1);
   fovSlider.value = String(settings.fov);
   fovNum.textContent = String(settings.fov);
+  autoFsToggle.checked = settings.autoFullscreen;
   touchToggle.checked = settings.touchMode;
   mobileAssistToggle.checked = settings.mobileAssist;
   qualitySelect.value = settings.quality;
@@ -695,6 +699,11 @@ function syncMenuControls() {
   updateHudStatic();
 }
 
+autoFsToggle.addEventListener('change', () => {
+  settings.autoFullscreen = autoFsToggle.checked;
+  persistSettings();
+});
+
 mobileAssistToggle.addEventListener('change', () => {
   settings.mobileAssist = mobileAssistToggle.checked;
   persistSettings();
@@ -707,17 +716,43 @@ qualitySelect.addEventListener('change', () => {
   applyGraphicsQuality();
 });
 
-// PC & Cross-device Fullscreen Toggle
+// PC Fullscreen + Keyboard Lock API (prevents Ctrl+W from closing the browser tab!)
+function lockFullscreenKeys() {
+  if (navigator.keyboard && typeof navigator.keyboard.lock === 'function') {
+    navigator.keyboard.lock([
+      'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyT', 'KeyF', 'KeyC',
+      'ControlLeft', 'ControlRight', 'ShiftLeft', 'Space'
+    ]).catch(() => {});
+  }
+}
+
+function unlockFullscreenKeys() {
+  if (navigator.keyboard && typeof navigator.keyboard.unlock === 'function') {
+    try { navigator.keyboard.unlock(); } catch {}
+  }
+}
+
 function syncFullscreenBtn() {
   const isFs = Boolean(document.fullscreenElement);
-  pcFsBtn.textContent = isFs ? '✕ 退出全屏' : '⛶ 全屏';
+  pcFsBtn.textContent = isFs ? '✕ 退出全屏' : '⛶ 全屏模式';
+  if (isFs) lockFullscreenKeys();
+  else unlockFullscreenKeys();
+}
+
+function enterFullscreen() {
+  if (!document.documentElement.requestFullscreen || document.fullscreenElement) {
+    if (document.fullscreenElement) lockFullscreenKeys();
+    return;
+  }
+  document.documentElement.requestFullscreen().then(lockFullscreenKeys).catch(() => {});
 }
 
 function toggleFullscreen() {
   if (!document.documentElement.requestFullscreen) return;
   if (!document.fullscreenElement) {
-    document.documentElement.requestFullscreen().catch(() => {});
+    enterFullscreen();
   } else {
+    unlockFullscreenKeys();
     document.exitFullscreen().catch(() => {});
   }
 }
@@ -729,6 +764,14 @@ if (!document.documentElement.requestFullscreen) {
   document.addEventListener('fullscreenchange', syncFullscreenBtn);
   syncFullscreenBtn();
 }
+
+// Secondary safety net: warn before accidentally closing tab via Ctrl+W while playing outside fullscreen
+window.addEventListener('beforeunload', (e) => {
+  if (pointerLocked) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
 
 hidePlayersToggle.addEventListener('change', () => {
   settings.hidePlayers = hidePlayersToggle.checked;
@@ -812,11 +855,16 @@ aaSelect.addEventListener('change', () => {
   updateHudStatic();
 });
 
-// Enter play mode (PointerLock on desktop, instant resume in touch mode)
+// Enter play mode (PC: optional Auto-Fullscreen + Keyboard Lock against Ctrl+W + PointerLock)
 function lockPointer() {
   if (chatOpen) closeChat();
   menuOverlay.classList.add('hidden');
   if (settings.touchMode) return;
+  if (settings.autoFullscreen && !document.fullscreenElement) {
+    enterFullscreen();
+  } else if (document.fullscreenElement) {
+    lockFullscreenKeys();
+  }
   const el = renderer.domElement;
   if (!el.requestPointerLock) return;
   try {
@@ -1320,7 +1368,7 @@ document.addEventListener('keydown', (e) => {
   // Prevent browser shortcuts & Chinese IME candidate popups while playing
   if (
     code === 'Space' || code === 'KeyW' || code === 'KeyA' || code === 'KeyS' || code === 'KeyD' ||
-    code === 'ControlLeft' || code === 'ShiftLeft' || code === 'Tab' ||
+    code === 'KeyC' || code === 'ControlLeft' || code === 'ControlRight' || code === 'ShiftLeft' || code === 'Tab' ||
     code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight'
   ) {
     e.preventDefault();
@@ -1575,7 +1623,7 @@ function updateLiveHud() {
   keyEls.s.classList.toggle('on', keysDown.has('KeyS'));
   keyEls.d.classList.toggle('on', keysDown.has('KeyD'));
   keyEls.jump.classList.toggle('on', keysDown.has('Space'));
-  keyEls.crouch.classList.toggle('on', keysDown.has('ControlLeft') || keysDown.has('ShiftLeft'));
+  keyEls.crouch.classList.toggle('on', keysDown.has('ControlLeft') || keysDown.has('ControlRight') || keysDown.has('ShiftLeft') || keysDown.has('KeyC'));
 }
 
 // Main 128Hz fixed-timestep game loop with render interpolation
@@ -1597,7 +1645,7 @@ function tickFrame(now) {
       const forward = Math.max(-1, Math.min(1, kForward + touchJoyForward));
       const side = Math.max(-1, Math.min(1, kSide + touchJoySide));
       const jumpHeld = keysDown.has('Space') || touchJumpHeld || touchHopLock;
-      const crouch = keysDown.has('ControlLeft') || keysDown.has('ShiftLeft') || touchCrouch;
+      const crouch = keysDown.has('ControlLeft') || keysDown.has('ControlRight') || keysDown.has('ShiftLeft') || keysDown.has('KeyC') || touchCrouch;
 
       // Distribute accumulated mouse/touch yaw smoothly across ticks in this frame
       const remainingTicks = Math.max(1, Math.floor(accumulator / TICK_DT));

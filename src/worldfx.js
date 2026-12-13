@@ -1,22 +1,29 @@
 import * as THREE from '../vendor/three.module.min.js';
 
-function makeCloudTexture() {
+function makeCloudPuffTexture(warmTint = false) {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, 512, 256);
 
+  // Soft overlapping organic cumulus lobes (zero hard edges!)
   const puffs = [
-    [130, 145, 95], [210, 118, 112], [295, 112, 108],
-    [370, 140, 88], [250, 152, 118], [175, 158, 86]
+    [125, 146, 86], [190, 118, 102], [268, 108, 114],
+    [345, 126, 98], [398, 152, 76], [235, 154, 106],
+    [310, 156, 94], [160, 160, 78]
   ];
+
+  const topCol = warmTint ? '255, 252, 244' : '255, 255, 255';
+  const midCol = warmTint ? '245, 248, 254' : '236, 245, 255';
+  const botCol = '198, 218, 240';
+
   puffs.forEach(([x, y, r]) => {
-    const g = ctx.createRadialGradient(x, y - r * 0.25, r * 0.08, x, y, r);
-    g.addColorStop(0.0, 'rgba(255, 254, 250, 0.92)');
-    g.addColorStop(0.45, 'rgba(242, 248, 255, 0.62)');
-    g.addColorStop(0.8, 'rgba(205, 222, 240, 0.18)');
-    g.addColorStop(1.0, 'rgba(205, 222, 240, 0)');
+    const g = ctx.createRadialGradient(x, y - r * 0.28, r * 0.06, x, y, r);
+    g.addColorStop(0.00, `rgba(${topCol}, 0.85)`);
+    g.addColorStop(0.40, `rgba(${midCol}, 0.52)`);
+    g.addColorStop(0.75, `rgba(${botCol}, 0.16)`);
+    g.addColorStop(1.00, `rgba(${botCol}, 0)`);
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -36,7 +43,7 @@ function makeMoteTexture() {
   const ctx = canvas.getContext('2d');
   const g = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
   g.addColorStop(0, 'rgba(255, 250, 232, 1)');
-  g.addColorStop(0.45, 'rgba(255, 244, 210, 0.5)');
+  g.addColorStop(0.45, 'rgba(255, 244, 210, 0.48)');
   g.addColorStop(1, 'rgba(255, 244, 210, 0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 32, 32);
@@ -45,70 +52,87 @@ function makeMoteTexture() {
   return tex;
 }
 
-// Atmospheric 3D Drifting Clouds + Sunlit Dust Motes + Distant Horizon Monoliths (PC High/Ultra)
+// Soft 3D Drifting Cloud Sea (below & above the course) + Sunlit Dust Motes
 export function createWorldAtmosphere(scene) {
   const root = new THREE.Group();
   scene.add(root);
 
-  // 1. 3D Drifting Cloud Deck (high sky + far-below cloud sea for dramatic altitude!)
-  const cloudTex = makeCloudTexture();
-  const cloudGeo = new THREE.PlaneGeometry(1800, 900);
-  const cloudMatHigh = new THREE.MeshBasicMaterial({
-    map: cloudTex,
-    transparent: true,
-    opacity: 0.42,
-    depthWrite: false,
-    side: THREE.DoubleSide
-  });
-  const cloudMatLow = new THREE.MeshBasicMaterial({
-    map: cloudTex,
-    transparent: true,
-    opacity: 0.26,
-    depthWrite: false,
-    side: THREE.DoubleSide
-  });
+  const cloudTexHigh = makeCloudPuffTexture(true);
+  const cloudTexSea = makeCloudPuffTexture(false);
 
   const clouds = [];
-  for (let i = 0; i < 22; i++) {
-    const isLow = i >= 14;
-    const mesh = new THREE.Mesh(cloudGeo, isLow ? cloudMatLow : cloudMatHigh);
-    const angle = (i / 22) * Math.PI * 2 + (i % 3) * 0.4;
-    const dist = isLow ? 1200 + (i % 4) * 1100 : 1800 + (i % 5) * 1400;
-    const baseY = isLow ? -750 - (i % 3) * 180 : 1200 + (i % 4) * 260;
-    const scale = isLow ? 1.4 + (i % 3) * 0.45 : 1.0 + (i % 4) * 0.35;
-    mesh.position.set(Math.cos(angle) * dist, baseY, Math.sin(angle) * dist - 1800);
-    mesh.rotation.x = Math.PI / 2;
-    mesh.rotation.z = (i * 1.1) % (Math.PI * 2);
-    mesh.scale.set(scale, scale, 1);
-    root.add(mesh);
-    clouds.push({ mesh, speed: 14 + (i % 5) * 6 });
+
+  // 1. High-altitude drifting cumulus clouds across the sky dome (soft billboard sprites so they look puffy from any angle!)
+  const highMat = new THREE.SpriteMaterial({
+    map: cloudTexHigh,
+    transparent: true,
+    opacity: 0.44,
+    depthWrite: false,
+    fog: true
+  });
+
+  for (let i = 0; i < 20; i++) {
+    const sp = new THREE.Sprite(highMat);
+    const angle = (i / 20) * Math.PI * 2 + (i % 3) * 0.25;
+    const dist = 2600 + (i % 4) * 1200;
+    const y = 980 + (i % 5) * 240;
+    const w = 1800 + (i % 4) * 520;
+    const h = w * 0.46;
+    sp.position.set(Math.cos(angle) * dist, y, Math.sin(angle) * dist - 1800);
+    sp.scale.set(w, h, 1);
+    root.add(sp);
+    clouds.push({ obj: sp, speed: 12 + (i % 5) * 5, wrap: 7200 });
   }
 
-  // 2. Distant Architectural Horizon Monoliths (CS2 megastructure backdrop fading into aerial haze)
-  const monolithMat = new THREE.MeshStandardMaterial({
-    color: 0x627488,
-    roughness: 0.9,
-    metalness: 0.08
+  // 2. Vast sunlit Cloud Sea below the floating BHOP stages (layered translucent horizontal sheets + soft billow sprites)
+  const seaPlaneGeo = new THREE.PlaneGeometry(3400, 1900);
+  const seaPlaneMat = new THREE.MeshBasicMaterial({
+    map: cloudTexSea,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: true
   });
-  const monolithGroup = new THREE.Group();
-  const monoSpecs = [
-    [-4600, -1400, -5600, 620, 2600, 620],
-    [3900,  -1500, -6400, 740, 3100, 580],
-    [-6800, -1600, -1800, 560, 2400, 780],
-    [5400,  -1500, -2100, 640, 2800, 640],
-    [1200,  -1700, -8200, 920, 3400, 520],
-    [-2200, -1600, 3800,  680, 2500, 680],
-    [6600,  -1600, -5200, 700, 2900, 700]
-  ];
-  monoSpecs.forEach(([x, baseY, z, w, h, d]) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), monolithMat);
-    m.position.set(x, baseY + h / 2, z);
-    monolithGroup.add(m);
+
+  for (let i = 0; i < 24; i++) {
+    const mesh = new THREE.Mesh(seaPlaneGeo, seaPlaneMat);
+    const col = (i % 6) - 2.5;
+    const row = Math.floor(i / 6) - 1.5;
+    const jitterX = ((i * 317) % 700) - 350;
+    const jitterZ = ((i * 541) % 700) - 350;
+    const y = -680 - (i % 4) * 110;
+    const sc = 0.95 + (i % 3) * 0.32;
+    mesh.position.set(col * 2200 + jitterX, y, row * 2200 - 2000 + jitterZ);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.rotation.z = ((i * 1.37) % (Math.PI * 2));
+    mesh.scale.set(sc, sc, 1);
+    root.add(mesh);
+    clouds.push({ obj: mesh, speed: 16 + (i % 4) * 5, wrap: 7600 });
+  }
+
+  // Soft horizon cloud billows resting on the cloud sea for gentle depth
+  const horizonCloudMat = new THREE.SpriteMaterial({
+    map: cloudTexSea,
+    transparent: true,
+    opacity: 0.30,
+    depthWrite: false,
+    fog: true
   });
-  root.add(monolithGroup);
+
+  for (let i = 0; i < 16; i++) {
+    const sp = new THREE.Sprite(horizonCloudMat);
+    const angle = (i / 16) * Math.PI * 2 + 0.15;
+    const dist = 4200 + (i % 3) * 1100;
+    const w = 2600 + (i % 3) * 700;
+    sp.position.set(Math.cos(angle) * dist, -420 + (i % 3) * 90, Math.sin(angle) * dist - 2000);
+    sp.scale.set(w, w * 0.38, 1);
+    root.add(sp);
+    clouds.push({ obj: sp, speed: 10 + (i % 3) * 4, wrap: 8200 });
+  }
 
   // 3. Sunlit Ambient Dust Motes wrapping smoothly around the player
-  const MOTE_COUNT = 160;
+  const MOTE_COUNT = 140;
   const MOTE_RANGE = 1100;
   const motePos = new Float32Array(MOTE_COUNT * 3);
   const moteSeeds = new Float32Array(MOTE_COUNT * 3);
@@ -123,11 +147,11 @@ export function createWorldAtmosphere(scene) {
   const moteGeo = new THREE.BufferGeometry();
   moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
   const moteMat = new THREE.PointsMaterial({
-    size: 9,
+    size: 8,
     map: makeMoteTexture(),
     color: 0xfff5db,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.38,
     blending: THREE.AdditiveBlending,
     depthWrite: false
   });
@@ -146,11 +170,11 @@ export function createWorldAtmosphere(scene) {
       if (!root.visible) return;
       t += dt;
 
-      // Gently drift cloud deck
+      // Gently drift all cloud layers
       for (let i = 0; i < clouds.length; i++) {
         const c = clouds[i];
-        c.mesh.position.x += c.speed * dt;
-        if (c.mesh.position.x > px + 6500) c.mesh.position.x = px - 6500;
+        c.obj.position.x += c.speed * dt;
+        if (c.obj.position.x > px + c.wrap) c.obj.position.x = px - c.wrap;
       }
 
       // Wrap golden sunlight dust motes seamlessly around player camera
