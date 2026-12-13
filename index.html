@@ -797,6 +797,10 @@
     background: rgba(56, 189, 248, 0.18);
     color: #7dd3fc;
   }
+  .map-card .map-tier.kz {
+    background: rgba(52, 211, 153, 0.2);
+    color: #6ee7b7;
+  }
 
   .map-grid {
     display: grid;
@@ -1122,9 +1126,9 @@
   <div class="menu-card">
     <div class="menu-head">
       <div>
-        <div class="menu-eyebrow">NMSL.KZ.CI · CS CLASSIC 128-TICK BHOP &amp; SURF</div>
-        <h1>经典连跳 &amp; 滑翔训练场</h1>
-        <p>Source 128Hz 无限速空速物理 · 3 张经典 BHOP 图 + 3 张多风格 SURF 滑翔图 · 双端联机</p>
+        <div class="menu-eyebrow">NMSL.KZ.CI · CS CLASSIC 128-TICK KZ / BHOP / SURF</div>
+        <h1>经典 KZ · 连跳 · 滑翔训练场</h1>
+        <p>Source 128Hz 无限速空速物理 · 超长 10 段史诗 KZ 图 + 3 张 BHOP 图 + 3 张多风格 SURF 图</p>
       </div>
       <div class="menu-actions">
         <button class="btn-ghost" id="pcFsBtn" type="button">⛶ 全屏模式</button>
@@ -1136,7 +1140,8 @@
     <div class="section-title-row">
       <div class="section-title">选择地图（点击即切换）</div>
       <div class="mode-tabs" id="modeTabs">
-        <button class="mode-tab active" data-mode="all" type="button">全部 (6)</button>
+        <button class="mode-tab active" data-mode="all" type="button">全部 (7)</button>
+        <button class="mode-tab" data-mode="kz" type="button">KZ 攀爬 (1)</button>
         <button class="mode-tab" data-mode="bhop" type="button">BHOP 连跳 (3)</button>
         <button class="mode-tab" data-mode="surf" type="button">SURF 滑翔 (3)</button>
       </div>
@@ -1209,13 +1214,13 @@
     </div>
 
     <div class="guide-box">
-      <b>BHOP 连跳：</b>起跳后松开 W，按住 <kbd>Space</kbd>（或滚轮）连跳，空中 <kbd>A</kbd>+左转 / <kbd>D</kbd>+右转无限加速。<br>
-      <b>SURF 滑翔：</b>跳上斜坡后<b>不要按 W</b>！在坡面左侧按住 <kbd>D</kbd> 贴坡、在坡面右侧按住 <kbd>A</kbd> 贴坡，顺坡俯冲无限叠速，坡尾抬头即可高飞切坡！<br>
-      <b>通用快捷键：</b><kbd>Ctrl</kbd>/<kbd>Shift</kbd>/<kbd>C</kbd> 蹲跳 · <kbd>R</kbd> 重开 · <kbd>1</kbd>/<kbd>2</kbd> 存读点 · <kbd>T</kbd> 公屏发言 · <kbd>G</kbd> WR 幽灵 · <kbd>H</kbd> 隐藏他人 · <kbd>F</kbd> 蝴蝶刀花式转刀。
+      <b>KZ 攀爬：</b>支持正式 <kbd>1</kbd> 存点 / <kbd>2</kbd> 读点 / <kbd>3</kbd> 回退上一个存点（0 TP 通关获 <b>PRO</b> 评价）；贴近铁梯按 <kbd>W</kbd> 攀爬、按空格弹跳；平地长跳自动播报 <b>LJ 测距与同步率</b>。<br>
+      <b>BHOP / SURF：</b>BHOP 起跳松开 W 空中 <kbd>A</kbd>+左转 / <kbd>D</kbd>+右转无限加速；SURF 在左侧坡按 <kbd>D</kbd>、右侧坡按 <kbd>A</kbd> 贴坡滑翔（不按 W），坡尾抬头起飞。<br>
+      <b>通用快捷键：</b><kbd>Ctrl</kbd>/<kbd>Shift</kbd>/<kbd>C</kbd> 蹲跳 · <kbd>R</kbd> 重开 · <kbd>T</kbd> 公屏发言 · <kbd>G</kbd> WR 幽灵 · <kbd>H</kbd> 隐藏他人 · <kbd>F</kbd> 蝴蝶刀花式转刀。
     </div>
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=12"></script>
+<script type="module" src="./src/main.js?v=13"></script>
 </body>
 </html>

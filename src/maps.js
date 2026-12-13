@@ -50,6 +50,11 @@ function pillar(cx, baseY, cz, w, h, d, type = 'dark') {
   return box(cx, baseY + h, cz, w, h, d, type);
 }
 
+// Climbable KZ Steel Ladder volume (baseY -> baseY + h)
+function ladder(cx, baseY, cz, w, h, d, normalX = 0, normalZ = 0) {
+  return box(cx, baseY + h, cz, w, h, d, 'ladder', { normalX, normalZ });
+}
+
 // ==================== BHOP MAPS (CS CLASSIC) ====================
 
 function buildMap1() {
@@ -445,11 +450,204 @@ function buildSurfGlacial() {
   };
 }
 
+// ==================== KZ EPIC MEGA-MAP (10 STAGES · 0u -> 2240u) ====================
+
+function buildKzOdyssey() {
+  // kz_monolith_odyssey — Inspired by kz_synergy_x, kz_giantbean, kz_longjumps2 & kz_colors
+  const blocks = [];
+
+  // ---------- STAGE 1: 迎宾阶梯 Warmup Courtyard (y: 0 -> 200) ----------
+  blocks.push(box(0, 0, 0, 420, 48, 340, 'start', { stage: 1 }));
+  blocks.push(pillar(-226, -48, 0, 32, 260, 340, 'wall'));
+  blocks.push(pillar(226, -48, 0, 32, 260, 340, 'wall'));
+  blocks.push(pillar(0, -48, 186, 484, 260, 32, 'wall'));
+
+  // Ascending warm sandstone/concrete steps along -Z (+36..40u per jump, gaps ~100-130u)
+  blocks.push(box(0, 36, -320, 160, 32, 128, 'kzBlock'));
+  blocks.push(box(110, 76, -540, 144, 32, 128, 'kzBlock'));
+  blocks.push(box(-20, 116, -770, 144, 32, 128, 'kzBlock'));
+  blocks.push(box(-130, 156, -1000, 144, 32, 128, 'kzBlock'));
+  blocks.push(box(0, 196, -1240, 160, 32, 128, 'kzBlock'));
+
+  // Architectural courtyard framing pillars
+  blocks.push(pillar(-290, -120, -640, 64, 520, 64, 'dark'));
+  blocks.push(pillar(290, -120, -960, 64, 560, 64, 'dark'));
+
+  // Stage 2 Terrace (y = 200)
+  blocks.push(box(0, 200, -1560, 340, 48, 300, 'stage', { stage: 2, spawnYaw: 0 }));
+
+  // ---------- STAGE 2: 双塔绕柱 Pillar Wraps & Side-Strafes (y: 200 -> 360) ----------
+  // Classic kz_synergy wrap dividers — strafe smoothly around walls!
+  blocks.push(box(-120, 232, -1860, 128, 32, 128, 'kzBlock'));
+  blocks.push(pillar(0, 160, -2010, 120, 280, 48, 'wall')); // Divider 1
+  blocks.push(box(130, 264, -2140, 128, 32, 128, 'kzBlock'));
+  blocks.push(pillar(0, 190, -2290, 120, 280, 48, 'wall')); // Divider 2
+  blocks.push(box(-130, 296, -2420, 128, 32, 128, 'kzBlock'));
+  blocks.push(pillar(0, 220, -2570, 120, 280, 48, 'wall')); // Divider 3
+  blocks.push(box(120, 328, -2700, 128, 32, 128, 'kzBlock'));
+  blocks.push(box(0, 360, -2960, 160, 32, 128, 'kzBlock'));
+
+  // Stage 3 Cliff Base (y = 360)
+  blocks.push(box(0, 360, -3280, 340, 48, 300, 'stage', { stage: 3, spawnYaw: 0 }));
+
+  // ---------- STAGE 3: 铁梯绝壁 The Ladder Cliffs (y: 360 -> 800) ----------
+  // Tall vertical concrete cliff tower with 3 climbable steel-rung ladders & offset decks!
+  blocks.push(pillar(0, 312, -3520, 280, 488, 80, 'wall')); // Cliff Face 1 (top flush at y = 800)
+  blocks.push(ladder(0, 360, -3474, 56, 176, 14, 0, 1));    // Ladder 1: y 360 -> 536
+  blocks.push(box(0, 528, -3380, 180, 24, 160, 'kzBlock')); // Mid Ledge 1 (y = 528)
+
+  // Hop right to Cliff Face 2
+  blocks.push(box(240, 556, -3420, 160, 28, 160, 'kzBlock'));
+  blocks.push(pillar(240, 520, -3560, 220, 320, 72, 'wall')); // Cliff Face 2
+  blocks.push(ladder(240, 556, -3518, 56, 152, 14, 0, 1));    // Ladder 2: y 556 -> 708
+  blocks.push(box(240, 700, -3430, 180, 24, 140, 'kzBlock')); // Mid Ledge 2 (y = 700)
+
+  // Hop left to final ladder onto Stage 4 Deck
+  blocks.push(box(0, 724, -3440, 160, 28, 140, 'kzBlock'));
+  blocks.push(ladder(0, 724, -3474, 56, 92, 14, 0, 1));       // Ladder 3: y 724 -> 816
+
+  // Stage 4 High Terrace (y = 800, turning left toward -X)
+  blocks.push(box(0, 800, -3660, 360, 48, 320, 'stage', { stage: 4, spawnYaw: Math.PI / 2 }));
+
+  // ---------- STAGE 4: 橙色连跳长廊 KZ Bhop Tech Bridge (y: 800 -> 840) ----------
+  // Classic KZ mid-course orange bhop bridge along -X with a safe mid-rest island!
+  blocks.push(box(-320, 800, -3660, 156, 28, 164, 'bhop'));
+  blocks.push(box(-600, 804, -3600, 156, 28, 164, 'bhop'));
+  blocks.push(box(-880, 808, -3720, 156, 28, 164, 'bhop'));
+  blocks.push(box(-1160, 812, -3660, 156, 28, 164, 'bhop'));
+  // Mid-bridge safe concrete rest island
+  blocks.push(box(-1480, 816, -3660, 220, 36, 220, 'kzBlock'));
+  blocks.push(box(-1790, 820, -3600, 156, 28, 164, 'bhop'));
+  blocks.push(box(-2070, 824, -3720, 156, 28, 164, 'bhop'));
+  blocks.push(box(-2350, 832, -3660, 156, 28, 164, 'bhop'));
+
+  // Stage 5 Base Deck (y = 840)
+  blocks.push(box(-2700, 840, -3660, 340, 48, 320, 'stage', { stage: 5, spawnYaw: Math.PI / 2 }));
+
+  // ---------- STAGE 5: 螺旋巨柱 The Spiral Monolith (y: 840 -> 1240) ----------
+  // Massive central obsidian monolith at (-3240, -3660) with 360-degree ascending climb ledges!
+  blocks.push(pillar(-3240, 740, -3660, 300, 620, 300, 'dark'));
+
+  // Spiral climb around the 4 faces (+40u per jump -> crisp KZ rhythm!)
+  blocks.push(box(-3020, 880, -3560, 128, 28, 128, 'kzBlock'));
+  blocks.push(box(-3020, 920, -3800, 128, 28, 128, 'kzBlock'));
+  blocks.push(box(-3240, 960, -3890, 128, 28, 128, 'kzBlock'));
+  blocks.push(box(-3460, 1000, -3800, 128, 28, 128, 'kzBlock'));
+  blocks.push(box(-3460, 1040, -3560, 128, 28, 128, 'kzBlock'));
+  blocks.push(box(-3240, 1080, -3430, 128, 28, 128, 'kzBlock'));
+  blocks.push(box(-3020, 1120, -3520, 128, 28, 128, 'kzBlock'));
+  blocks.push(box(-3020, 1164, -3760, 128, 28, 128, 'kzBlock')); // +44u jump
+  blocks.push(box(-3240, 1216, -3890, 136, 28, 128, 'kzBlock')); // +52u crouch-jump!
+
+  // Stage 6 Deck at top-north of Monolith (y = 1240, facing -Z)
+  blocks.push(box(-3240, 1240, -4220, 340, 48, 320, 'stage', { stage: 6, spawnYaw: 0 }));
+
+  // ---------- STAGE 6: 长跳试炼场 Longjump Gallery (y: 1240 -> 1240) ----------
+  // Classic kz_longjumps2 red-white striped LJ pads (180u -> 195u -> 210u -> 220u -> 228u)!
+  // Flat elevation so every clean landing triggers live LJ distance & sync telemetry!
+  blocks.push(box(-3240, 1240, -4640, 220, 36, 200, 'ljBlock')); // gap 160u (warmup)
+  blocks.push(box(-3240, 1240, -5025, 220, 36, 200, 'ljBlock')); // gap 185u
+  blocks.push(box(-3240, 1240, -5425, 220, 36, 200, 'ljBlock')); // gap 200u
+  blocks.push(box(-3240, 1240, -5840, 220, 36, 200, 'ljBlock')); // gap 215u
+  blocks.push(box(-3240, 1240, -6265, 220, 36, 200, 'ljBlock')); // gap 225u
+
+  // Framing skylight gallery ribs
+  for (let z = -4640; z >= -6240; z -= 400) {
+    blocks.push(pillar(-3420, 1200, z, 32, 260, 32, 'wall'));
+    blocks.push(pillar(-3060, 1200, z, 32, 260, 32, 'wall'));
+    blocks.push(pillar(-3240, 1460, z, 392, 28, 32, 'dark'));
+  }
+
+  // Stage 7 Deck (y = 1240, turning right toward +X)
+  blocks.push(box(-3240, 1240, -6660, 340, 48, 320, 'stage', { stage: 7, spawnYaw: -Math.PI / 2 }));
+
+  // ---------- STAGE 7: 空中折返桥 Zig-Zag Skybeams (y: 1240 -> 1520) ----------
+  // Narrow precision steel beams stepping skyward along +X over the cloud sea!
+  blocks.push(box(-2920, 1276, -6600, 140, 24, 80, 'kzBlock'));
+  blocks.push(box(-2660, 1312, -6740, 140, 24, 80, 'kzBlock'));
+  blocks.push(box(-2400, 1348, -6580, 140, 24, 80, 'kzBlock'));
+  blocks.push(box(-2140, 1384, -6740, 140, 24, 80, 'kzBlock'));
+  blocks.push(box(-1880, 1424, -6600, 140, 24, 80, 'kzBlock'));
+  blocks.push(box(-1620, 1464, -6720, 140, 24, 80, 'kzBlock'));
+  blocks.push(box(-1360, 1504, -6620, 140, 24, 80, 'kzBlock'));
+
+  // Stage 8 Tower Entry (y = 1520)
+  blocks.push(box(-1020, 1520, -6660, 340, 48, 340, 'stage', { stage: 8, spawnYaw: -Math.PI / 2 }));
+
+  // ---------- STAGE 8: 高塔梯井 Vertical Shaft & Box Jumps (y: 1520 -> 1900) ----------
+  // Enclosed sunlit concrete tower shaft centered around (-580, -6660)
+  blocks.push(pillar(-580, 1472, -6900, 460, 520, 32, 'wall')); // North wall
+  blocks.push(pillar(-580, 1472, -6420, 460, 520, 32, 'wall')); // South wall
+  blocks.push(pillar(-350, 1472, -6660, 32, 428, 480, 'wall')); // East wall (top flush with Stage 9 at y = 1900)
+
+  // Interior shaft ascent: box crouch-jumps + opposing ladder climb!
+  blocks.push(box(-720, 1564, -6580, 136, 28, 136, 'kzBlock'));
+  blocks.push(box(-560, 1612, -6740, 136, 28, 136, 'kzBlock')); // +48u crouch-jump
+  blocks.push(box(-440, 1660, -6580, 136, 28, 136, 'kzBlock'));
+  // Tall shaft steel ladder up the East interior wall (y 1660 -> 1910)
+  blocks.push(ladder(-374, 1660, -6580, 14, 254, 56, -1, 0));
+
+  // Stage 9 Roof Terrace right atop the East shaft wall (y = 1900, facing +X)
+  blocks.push(box(-180, 1900, -6660, 360, 48, 360, 'stage', { stage: 9, spawnYaw: -Math.PI / 2 }));
+
+  // ---------- STAGE 9: 天际断桥 The Skyway Gauntlet (y: 1900 -> 2080) ----------
+  // High-altitude precision islands + boost launch + spire corner wrap!
+  blocks.push(box(140, 1932, -6580, 108, 28, 108, 'kzBlock'));
+  blocks.push(box(380, 1964, -6740, 108, 28, 108, 'kzBlock'));
+  blocks.push(box(620, 1996, -6580, 108, 28, 108, 'kzBlock'));
+  blocks.push(box(880, 2004, -6660, 160, 28, 160, 'boost', { boostVel: [520, 380, 0] }));
+  blocks.push(box(1380, 2040, -6660, 240, 36, 240, 'kzBlock')); // Boost landing deck!
+  blocks.push(pillar(1620, 1980, -6660, 48, 240, 140, 'wall')); // Final wrap divider
+  blocks.push(box(1640, 2072, -6460, 128, 28, 128, 'kzBlock'));
+
+  // Stage 10 Summit Base (y = 2080, facing +Z)
+  blocks.push(box(1640, 2080, -6160, 340, 48, 320, 'stage', { stage: 10, spawnYaw: Math.PI }));
+
+  // ---------- STAGE 10: 登顶圣殿 Summit Spire Ascent (y: 2080 -> 2240) ----------
+  // Final heroic climb to the Golden Summit Citadel overlooking the entire 10-stage world!
+  blocks.push(box(1640, 2116, -5860, 136, 28, 128, 'kzBlock'));
+  blocks.push(box(1500, 2156, -5640, 128, 28, 128, 'kzBlock'));
+  blocks.push(box(1740, 2196, -5440, 128, 28, 128, 'kzBlock'));
+  blocks.push(box(1640, 2236, -5200, 160, 28, 128, 'ljBlock'));
+
+  // Final Summit Ladder Spire + Golden Finish Citadel (y = 2240)
+  blocks.push(box(1640, 2240, -4780, 520, 56, 460, 'end'));
+  blocks.push(pillar(1364, 2184, -4780, 32, 320, 460, 'wall'));
+  blocks.push(pillar(1916, 2184, -4780, 32, 320, 460, 'wall'));
+  blocks.push(pillar(1640, 2184, -4534, 584, 320, 32, 'wall'));
+  blocks.push(pillar(1640, 2504, -5000, 584, 36, 36, 'end')); // Golden Triumph Arch!
+
+  return {
+    id: 'kz_monolith_odyssey',
+    name: 'kz_monolith_odyssey',
+    mode: 'kz',
+    theme: 'classic',
+    label: '巨构天梯 · 10 段史诗攀爬',
+    tier: 'KZ · 超长巨图',
+    desc: '致敬经典 CS KZ 长图：10 大区域连续攀登 2240u 高度，含铁梯攀爬、双塔绕柱、橙块连跳桥、螺旋巨柱、长跳试炼场（实时 LJ 测距）与登顶圣殿！支持正式 1 存点 / 2 读点 / 3 回退。',
+    killY: -420,
+    stages: [
+      { stage: 1,  x: 0,     y: 2,    z: 60,    yaw: 0 },
+      { stage: 2,  x: 0,     y: 202,  z: -1560, yaw: 0 },
+      { stage: 3,  x: 0,     y: 362,  z: -3280, yaw: 0 },
+      { stage: 4,  x: 0,     y: 802,  z: -3660, yaw: Math.PI / 2 },
+      { stage: 5,  x: -2700, y: 842,  z: -3660, yaw: Math.PI / 2 },
+      { stage: 6,  x: -3240, y: 1242, z: -4220, yaw: 0 },
+      { stage: 7,  x: -3240, y: 1242, z: -6660, yaw: -Math.PI / 2 },
+      { stage: 8,  x: -1020, y: 1522, z: -6660, yaw: -Math.PI / 2 },
+      { stage: 9,  x: -180,  y: 1902, z: -6660, yaw: -Math.PI / 2 },
+      { stage: 10, x: 1640,  y: 2082, z: -6160, yaw: Math.PI }
+    ],
+    blocks
+  };
+}
+
 export const MAPS = [
   buildMap1(),
   buildMap2(),
   buildMap3(),
   buildSurfMesa(),
   buildSurfKitsune(),
-  buildSurfGlacial()
+  buildSurfGlacial(),
+  buildKzOdyssey()
 ];

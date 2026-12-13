@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { createMaterials, createTiledBoxGeometry, createSurfRampGeometry, createSkyDome, createSkyEnvironment } from './textures.js?v=12';
-import { BhopPhysics, TICK_DT } from './physics.js?v=12';
-import { MAPS } from './maps.js?v=12';
+import { createMaterials, createTiledBoxGeometry, createSurfRampGeometry, createLadderMesh, createSkyDome, createSkyEnvironment } from './textures.js?v=13';
+import { BhopPhysics, TICK_DT } from './physics.js?v=13';
+import { MAPS } from './maps.js?v=13';
 import { sfx } from './audio.js?v=8';
 import { createKnifeViewmodel, KNIFE_SKINS } from './viewmodel.js?v=8';
 import { MultiplayerClient } from './net.js?v=7';
@@ -412,7 +412,10 @@ let zoneBeacons = [];
 let currentStage = 1;
 let runState = 'start'; // 'start' | 'running' | 'finished' | 'practice'
 let runTime = 0;
-let practiceCP = null; // { x, y, z, yaw }
+let practiceCP = null; // { x, y, z, yaw } (used on BHOP/Surf)
+let kzCheckpoints = []; // Official KZ CP stack: [{ x, y, z, yaw, stage }]
+let kzCpCount = 0;
+let kzTpCount = 0;
 let inStartZone = true;
 let pointerLocked = false;
 let pointerLockWarmup = 0; // Drop first 2 mousemove events after lock (Windows cursor recenter spike)
@@ -448,9 +451,10 @@ function applyTouchMode() {
     document.exitPointerLock();
   }
   if (settings.touchMode && settings.mobileAssist) {
-    touchHopLock = true;
-    tHopLockBtn.classList.add('active');
-    tHopLockBtn.textContent = '连跳锁: 开';
+    const wantHopLock = currentMap && currentMap.mode === 'bhop';
+    touchHopLock = wantHopLock;
+    tHopLockBtn.classList.toggle('active', wantHopLock);
+    tHopLockBtn.textContent = wantHopLock ? '连跳锁: 开' : '连跳锁: 关';
   } else if (!settings.touchMode) {
     touchJoyForward = 0;
     touchJoySide = 0;
@@ -611,6 +615,9 @@ function spawnAt(stageNum, resetTimer = false) {
     runTime = 0;
     inStartZone = true;
     practiceCP = null;
+    kzCheckpoints = [];
+    kzCpCount = 0;
+    kzTpCount = 0;
     physics.resetRunMetrics();
     ghostRecorder.clear();
   }
@@ -635,6 +642,13 @@ function loadMap(index, announce = true) {
   zoneBeacons = [];
 
   currentMap.blocks.forEach((b) => {
+    if (b.type === 'ladder') {
+      const ladderObj = createLadderMesh(b, materials);
+      mapGroup.add(ladderObj);
+      blockMeshes.set(b, ladderObj);
+      return;
+    }
+
     const isRamp = b.shape === 'ramp';
     const geo = isRamp
       ? createSurfRampGeometry(b.w, b.h, b.d, b.axis || 'z', b.side || 'both', 128)
@@ -689,11 +703,14 @@ function loadMap(index, announce = true) {
     }
   });
 
-  // Configure per-map physics & visual theme (Surf vs BHOP; ONLY start zone is speed-capped!)
+  // Configure per-map physics & visual theme (KZ / Surf / BHOP; ONLY start zone is speed-capped!)
   const isSurf = currentMap.mode === 'surf';
+  const isKz = currentMap.mode === 'kz';
   physics.cvars.isSurfMap = isSurf;
+  physics.cvars.isKzMap = isKz;
   physics.cvars.startSpeedCap = isSurf ? 330 : 290;
   applyMapTheme(currentMap.theme || 'classic');
+  if (settings.touchMode) applyTouchMode();
 
   scene.add(mapGroup);
   spawnAt(1, true);
@@ -714,7 +731,7 @@ function updateHudStatic() {
   hudStage.textContent = `Stage ${currentStage}/${currentMap.stages.length}`;
   const rec = records[currentMap.id];
   hudPb.textContent = rec && rec.bestTime ? `PB ${formatTime(rec.bestTime)}` : 'PB --:--.--';
-  const modeLabel = currentMap.mode === 'surf' ? 'SURF' : (settings.autoBhop ? 'AUTO' : 'SCROLL');
+  const modeLabel = currentMap.mode === 'kz' ? 'KZ' : currentMap.mode === 'surf' ? 'SURF' : (settings.autoBhop ? 'AUTO' : 'SCROLL');
   const assistTag = physics.cvars.mobileAssist ? ' · 手机辅助' : '';
   hudStatusPill.textContent = `${modeLabel} · ${settings.airAccel}AA · 无限速${assistTag}`;
 }
@@ -727,10 +744,11 @@ function renderMapCards() {
     const card = document.createElement('button');
     card.type = 'button';
     card.className = `map-card ${m.id === currentMap.id ? 'active' : ''}`;
+    const tierCls = m.mode === 'surf' ? 'surf' : m.mode === 'kz' ? 'kz' : '';
     card.innerHTML = `
       <div class="map-card-top">
         <span class="map-name">${m.name}</span>
-        <span class="map-tier ${m.mode === 'surf' ? 'surf' : ''}">${m.tier}</span>
+        <span class="map-tier ${tierCls}">${m.tier}</span>
       </div>
       <div class="map-label">${m.label}</div>
       <div class="map-desc">${m.desc}</div>
@@ -1057,6 +1075,8 @@ function handleCommand(raw) {
     savePracticeCP();
   } else if (cmd === 'tp' || cmd === 't') {
     loadPracticeCP();
+  } else if (cmd === 'prev') {
+    prevKzCP();
   } else if (cmd === 'map') {
     const idx = parseInt(arg, 10) - 1;
     if (idx >= 0 && idx < MAPS.length) {
@@ -1151,6 +1171,14 @@ function savePracticeCP() {
     addChat('[存点] 需落地后才能存点。', 'warn');
     return;
   }
+  if (currentMap.mode === 'kz') {
+    kzCheckpoints.push({ x: physics.x, y: physics.y + 1, z: physics.z, yaw: physics.yaw, stage: currentStage });
+    if (kzCheckpoints.length > 30) kzCheckpoints.shift();
+    kzCpCount++;
+    sfx.stage();
+    showBanner(`KZ 存点 #${kzCpCount}`, '#34d399', 0.85);
+    return;
+  }
   practiceCP = { x: physics.x, y: physics.y + 1, z: physics.z, yaw: physics.yaw };
   runState = 'practice';
   ghostRecorder.clear();
@@ -1159,6 +1187,19 @@ function savePracticeCP() {
 }
 
 function loadPracticeCP() {
+  if (currentMap.mode === 'kz') {
+    const top = kzCheckpoints[kzCheckpoints.length - 1];
+    if (top) {
+      physics.resetState(top.x, top.y, top.z, top.yaw);
+      kzTpCount++;
+      sfx.teleport();
+      showBanner(`读点 (TP #${kzTpCount})`, '#38bdf8', 0.75);
+    } else {
+      spawnAt(currentStage, currentStage === 1);
+      sfx.teleport();
+    }
+    return;
+  }
   if (practiceCP) {
     physics.resetState(practiceCP.x, practiceCP.y, practiceCP.z, practiceCP.yaw);
     runState = 'practice';
@@ -1167,6 +1208,19 @@ function loadPracticeCP() {
     spawnAt(currentStage, currentStage === 1);
     sfx.teleport();
   }
+}
+
+function prevKzCP() {
+  if (currentMap.mode !== 'kz' || kzCheckpoints.length < 2) {
+    addChat('[存点] 没有更早的存点可回退。', 'warn');
+    return;
+  }
+  kzCheckpoints.pop();
+  const prev = kzCheckpoints[kzCheckpoints.length - 1];
+  physics.resetState(prev.x, prev.y, prev.z, prev.yaw);
+  kzTpCount++;
+  sfx.teleport();
+  showBanner(`回退至上一个存点 (TP #${kzTpCount})`, '#fbbf24', 0.9);
 }
 
 chatForm.addEventListener('submit', (e) => {
@@ -1472,6 +1526,10 @@ document.addEventListener('keydown', (e) => {
     loadPracticeCP();
     return;
   }
+  if (code === 'Digit3') {
+    prevKzCP();
+    return;
+  }
   if (code === 'KeyF') {
     const variant = viewmodel.triggerInspect();
     sfx.butterflyTrick(variant);
@@ -1535,6 +1593,14 @@ const physicsCallbacks = {
       spawnWorldBurst(physics.x, physics.y, physics.z, 0xe2e8f0, 8, 120);
     }
   },
+  onLongjump(lj) {
+    const col = lj.dist >= 245 ? '#fbbf24' : lj.dist >= 230 ? '#34d399' : '#38bdf8';
+    const txt = `LJ ${lj.dist.toFixed(1)} u · Pre ${lj.pre} · Max ${lj.max} · ${lj.strafes}S · ${lj.sync}%`;
+    showBanner(txt, col, 1.5);
+    if (lj.dist >= 225) {
+      addChat(`[长跳] ${txt}`, lj.dist >= 245 ? 'pb' : 'info');
+    }
+  },
   onStep() {
     sfx.step();
   },
@@ -1550,12 +1616,12 @@ const physicsCallbacks = {
       flashPads.push({ mesh, timer: 0.28 });
     }
     sfx.teleport();
-    if (practiceCP) {
+    if (practiceCP || (currentMap.mode === 'kz' && kzCheckpoints.length > 0)) {
       loadPracticeCP();
     } else {
       spawnAt(currentStage, currentStage === 1);
     }
-    showBanner('停留过久 · 回到本段起点', '#fb7185', 0.9);
+    showBanner('停留过久 · 回到存点/本段起点', '#fb7185', 0.9);
   }
 };
 
@@ -1563,7 +1629,7 @@ function checkZones() {
   // Void fall check
   if (physics.y < currentMap.killY) {
     sfx.teleport();
-    if (practiceCP) {
+    if (practiceCP || (currentMap.mode === 'kz' && kzCheckpoints.length > 0)) {
       loadPracticeCP();
     } else {
       spawnAt(currentStage, currentStage === 1);
@@ -1584,6 +1650,9 @@ function checkZones() {
       runTime = 0;
       currentStage = 1;
       practiceCP = null;
+      kzCheckpoints = [];
+      kzCpCount = 0;
+      kzTpCount = 0;
       physics.resetRunMetrics();
       ghostRecorder.clear();
       updateHudStatic();
@@ -1671,12 +1740,15 @@ function checkZones() {
       });
     }
     const timeStr = formatTime(runTime);
+    const kzTag = currentMap.mode === 'kz'
+      ? (kzTpCount === 0 ? ' [PRO · 0 TP]' : ` [${kzTpCount} TP]`)
+      : '';
     const msg = isPB
-      ? `新纪录！${timeStr} · 极速 ${Math.round(physics.maxSpeed)} u/s`
-      : `通关！${timeStr} · 极速 ${Math.round(physics.maxSpeed)} u/s`;
+      ? `新纪录！${timeStr}${kzTag} · 极速 ${Math.round(physics.maxSpeed)} u/s`
+      : `通关！${timeStr}${kzTag} · 极速 ${Math.round(physics.maxSpeed)} u/s`;
     showBanner(msg, isPB ? '#fbbf24' : '#34d399', 3.0);
     addChat(
-      `[通关] ${settings.nick} 完成 ${currentMap.name}！用时 ${timeStr} | 跳跃 ${physics.jumps} 次 | 同步 ${physics.getSyncPercent()}% | 极速 ${Math.round(physics.maxSpeed)} u/s${isPB ? ' ★ NEW PB' : ''}`,
+      `[通关] ${settings.nick} 完成 ${currentMap.name}${kzTag}！用时 ${timeStr} | 跳跃 ${physics.jumps} 次 | 同步 ${physics.getSyncPercent()}% | 极速 ${Math.round(physics.maxSpeed)} u/s${isPB ? ' ★ NEW PB' : ''}`,
       isPB ? 'pb' : 'info'
     );
   }
@@ -1695,7 +1767,11 @@ function updateLiveHud() {
     hudTimer.textContent = formatTime(runTime);
     hudTimer.style.color = runState === 'finished' ? '#fbbf24' : runState === 'running' ? '#34d399' : '#e2e8f0';
   }
-  hudJumps.textContent = `${physics.jumps} 跳`;
+  if (currentMap.mode === 'kz') {
+    hudJumps.textContent = kzTpCount === 0 ? `CP ${kzCpCount} · PRO` : `CP ${kzCpCount} · TP ${kzTpCount}`;
+  } else {
+    hudJumps.textContent = `${physics.jumps} 跳`;
+  }
 
   keyEls.w.classList.toggle('on', keysDown.has('KeyW'));
   keyEls.a.classList.toggle('on', keysDown.has('KeyA'));

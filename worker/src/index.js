@@ -6,7 +6,8 @@ const ALLOWED_MAPS = new Set([
   'bhop_skyway_pro',
   'surf_mesa_sunset',
   'surf_kitsune_neon',
-  'surf_glacial_zen'
+  'surf_glacial_zen',
+  'kz_monolith_odyssey'
 ]);
 const PALETTE = [
   '#38bdf8', '#fb923c', '#34d399', '#f472b6',

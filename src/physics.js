@@ -25,6 +25,7 @@ export const DEFAULT_CVARS = {
   coyoteTime: 0.0,     // Edge forgiveness window (enabled in mobile assist mode)
   mobileAssist: false, // Gentle air-strafe boost + extra grace time for touch play
   isSurfMap: false,    // Higher air-strafe responsiveness for smooth ramp surfing
+  isKzMap: false,      // Authentic KZ pre-strafe (~276 u/s) + ladder climbing + LJ stat tracking
   autoBhop: true
 };
 
@@ -51,6 +52,7 @@ export class BhopPhysics {
     this.eyeOffset = HULL.STAND_EYE;
     this.grounded = false;
     this.onRamp = false;
+    this.onLadder = false;
     this.groundBlock = null;
     this.bhopPadTime = 0;
     this.coyoteTimer = 0;
@@ -61,6 +63,7 @@ export class BhopPhysics {
     this.syncTotal = 0;
     this.jumps = 0;
     this.maxSpeed = 0;
+    this.jumpStart = null;
   }
 
   getHorizSpeed() {
@@ -90,7 +93,7 @@ export class BhopPhysics {
     const maxY = y + HULL.STAND_H - 0.05;
     for (let i = 0; i < solids.length; i++) {
       const b = solids[i];
-      if (b.shape === 'ramp') continue;
+      if (b.shape === 'ramp' || b.type === 'ladder') continue;
       if (x + hw > b.minX && x - hw < b.maxX &&
           z + hw > b.minZ && z - hw < b.maxZ &&
           maxY > b.minY && minY < b.maxY) {
@@ -202,6 +205,50 @@ export class BhopPhysics {
     const wantJump = (this.cvars.autoBhop && input.jumpHeld) || this.jumpBuffer > 0;
     const assist = Boolean(this.cvars.mobileAssist);
     const isSurf = Boolean(this.cvars.isSurfMap);
+    const isKz = Boolean(this.cvars.isKzMap);
+
+    // Check KZ Climbable Ladders first
+    const ladder = this.findTouchingLadder(solids);
+    if (ladder) {
+      this.onLadder = true;
+      this.grounded = false;
+      this.groundBlock = null;
+      this.bhopPadTime = 0;
+      this.jumpStart = null;
+
+      if (input.jumpPressed) {
+        this.vy = 295;
+        const pushX = ladder.normalX ? ladder.normalX * 195 : fwdX * 160;
+        const pushZ = ladder.normalZ ? ladder.normalZ * 195 : fwdZ * 160;
+        this.vx = pushX;
+        this.vz = pushZ;
+        this.onLadder = false;
+        this.jumpBuffer = 0;
+        this.jumps++;
+        if (callbacks && callbacks.onJump) callbacks.onJump(this.getHorizSpeed());
+      } else {
+        const climbSpeed = 215;
+        let climbVy = 0;
+        if (input.forward !== 0) {
+          const dirSign = this.pitch < -0.55 ? -1 : 1;
+          climbVy = input.forward * dirSign * climbSpeed;
+        }
+        this.vy = climbVy;
+        this.vx = rightX * input.side * 135 + fwdX * input.forward * 70;
+        this.vz = rightZ * input.side * 135 + fwdZ * input.forward * 70;
+
+        this.x += this.vx * dt;
+        this.resolveAxisX(solids);
+        this.z += this.vz * dt;
+        this.resolveAxisZ(solids);
+        const oldY = this.y;
+        this.y += this.vy * dt;
+        this.resolveAxisY(oldY, solids);
+        return;
+      }
+    } else {
+      this.onLadder = false;
+    }
 
     const effectiveJumpVel = assist ? Math.max(this.cvars.jumpVel, 316) : this.cvars.jumpVel;
     let effectiveAirAccel = this.cvars.airAccel;
@@ -224,6 +271,18 @@ export class BhopPhysics {
         this.jumps++;
         jumpedThisTick = true;
 
+        this.jumpStart = {
+          x: this.x,
+          y: this.y,
+          z: this.z,
+          preSpeed: speedBefore,
+          maxAirSpeed: speedBefore,
+          strafes: 0,
+          lastSide: 0,
+          airSyncGood: 0,
+          airSyncTotal: 0
+        };
+
         if (wishSpeed > 0) {
           this.airAccelerate(wishX, wishZ, this.cvars.maxWalkSpeed, effectiveAirAccel, dt, effectiveAirCap);
         }
@@ -231,8 +290,12 @@ export class BhopPhysics {
         if (callbacks && callbacks.onJump) callbacks.onJump(this.getHorizSpeed());
       } else {
         this.applyFriction(dt);
-        if (wishSpeed > 0) {
-          this.accelerate(wishX, wishZ, wishSpeed, this.cvars.groundAccel, dt);
+        let groundWish = wishSpeed;
+        if (isKz && !this.crouching && input.forward !== 0 && input.side !== 0 && Math.abs(input.yawDelta) > 0.0001) {
+          groundWish = 276;
+        }
+        if (groundWish > 0) {
+          this.accelerate(wishX, wishZ, groundWish, this.cvars.groundAccel, dt);
         }
         const spd = this.getHorizSpeed();
         if (spd > 60) {
@@ -249,7 +312,6 @@ export class BhopPhysics {
       if (wishSpeed > 0) {
         this.airAccelerate(wishX, wishZ, this.cvars.maxWalkSpeed, effectiveAirAccel, dt, effectiveAirCap);
       }
-      // Mobile assist: gentle forward momentum aid when strafing cleanly (NO speed cap!)
       if (assist && input.side !== 0 && input.side * input.yawDelta < -0.0001) {
         const spd = this.getHorizSpeed();
         if (spd > 180) {
@@ -258,10 +320,21 @@ export class BhopPhysics {
           this.vz *= boost;
         }
       }
+      const speedAfter = this.getHorizSpeed();
+      if (this.jumpStart) {
+        if (speedAfter > this.jumpStart.maxAirSpeed) this.jumpStart.maxAirSpeed = speedAfter;
+        if (input.side !== 0 && input.side !== this.jumpStart.lastSide) {
+          this.jumpStart.strafes++;
+          this.jumpStart.lastSide = input.side;
+        }
+      }
       if (Math.abs(input.yawDelta) > 0.00015 && input.side !== 0) {
         this.syncTotal++;
-        if (input.side * input.yawDelta < 0 || this.getHorizSpeed() > speedBefore + 0.05) {
-          this.syncGood++;
+        const good = (input.side * input.yawDelta < 0 || speedAfter > speedBefore + 0.05);
+        if (good) this.syncGood++;
+        if (this.jumpStart) {
+          this.jumpStart.airSyncTotal++;
+          if (good) this.jumpStart.airSyncGood++;
         }
       }
     }
@@ -331,8 +404,24 @@ export class BhopPhysics {
       this.coyoteTimer = assist ? 0.11 : this.cvars.coyoteTime;
     }
 
-    if (landingImpact > 0 && !touchedRamp && callbacks && callbacks.onLand) {
-      callbacks.onLand(landingImpact);
+    if (landingImpact > 0 && !touchedRamp) {
+      if (callbacks && callbacks.onLand) callbacks.onLand(landingImpact);
+      if (isKz && this.jumpStart && Math.abs(this.y - this.jumpStart.y) <= 4) {
+        const dist = Math.hypot(this.x - this.jumpStart.x, this.z - this.jumpStart.z) + HULL.HALF_W * 2;
+        if (dist >= 210 && callbacks && callbacks.onLongjump) {
+          const syncPct = this.jumpStart.airSyncTotal > 0
+            ? Math.round((this.jumpStart.airSyncGood / this.jumpStart.airSyncTotal) * 100)
+            : 100;
+          callbacks.onLongjump({
+            dist,
+            pre: Math.round(this.jumpStart.preSpeed),
+            max: Math.round(this.jumpStart.maxAirSpeed),
+            strafes: this.jumpStart.strafes,
+            sync: syncPct
+          });
+        }
+      }
+      this.jumpStart = null;
     }
 
     const spdNow = this.getHorizSpeed();
@@ -493,6 +582,20 @@ export class BhopPhysics {
     return hitAny;
   }
 
+  findTouchingLadder(solids) {
+    const hw = HULL.HALF_W + 4;
+    for (let i = 0; i < solids.length; i++) {
+      const b = solids[i];
+      if (b.type !== 'ladder') continue;
+      if (this.x + hw > b.minX && this.x - hw < b.maxX &&
+          this.z + hw > b.minZ && this.z - hw < b.maxZ &&
+          this.y + this.height > b.minY && this.y < b.maxY + 4) {
+        return b;
+      }
+    }
+    return null;
+  }
+
   resolveAxisX(solids) {
     const hw = HULL.HALF_W;
     const minY = this.y + 0.6;
@@ -502,7 +605,7 @@ export class BhopPhysics {
 
     for (let i = 0; i < solids.length; i++) {
       const b = solids[i];
-      if (b.shape === 'ramp') continue;
+      if (b.shape === 'ramp' || b.type === 'ladder') continue;
       if (maxY <= b.minY || minY >= b.maxY) continue;
       if (maxZ <= b.minZ || minZ >= b.maxZ) continue;
       if (this.x + hw > b.minX && this.x - hw < b.maxX) {
@@ -522,7 +625,7 @@ export class BhopPhysics {
 
     for (let i = 0; i < solids.length; i++) {
       const b = solids[i];
-      if (b.shape === 'ramp') continue;
+      if (b.shape === 'ramp' || b.type === 'ladder') continue;
       if (maxY <= b.minY || minY >= b.maxY) continue;
       if (maxX <= b.minX || minX >= b.maxX) continue;
       if (this.z + hw > b.minZ && this.z - hw < b.maxZ) {
@@ -543,7 +646,7 @@ export class BhopPhysics {
     let landed = false;
     for (let i = 0; i < solids.length; i++) {
       const b = solids[i];
-      if (b.shape === 'ramp') continue;
+      if (b.shape === 'ramp' || b.type === 'ladder') continue;
       if (maxX <= b.minX || minX >= b.maxX) continue;
       if (maxZ <= b.minZ || minZ >= b.maxZ) continue;
 
@@ -574,7 +677,7 @@ export class BhopPhysics {
 
     for (let i = 0; i < solids.length; i++) {
       const b = solids[i];
-      if (b.shape === 'ramp') continue;
+      if (b.shape === 'ramp' || b.type === 'ladder') continue;
       if (maxX <= b.minX || minX >= b.maxX) continue;
       if (maxZ <= b.minZ || minZ >= b.maxZ) continue;
       if (Math.abs(this.y - b.maxY) <= 1.2) {

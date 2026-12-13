@@ -434,8 +434,76 @@ export function createMaterials() {
       border: '#1e3247',
       accent: 'rgba(125,211,252,0.48)',
       label: ''
-    })).tex, 0.45, 0.25, 0x0c4a6e, 0.12)
+    })).tex, 0.45, 0.25, 0x0c4a6e, 0.12),
+    // Classic CS KZ climbable & longjump materials!
+    kzBlock: mkMat(makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
+      base: '#8a867c',
+      sub: '#807c72',
+      gridMinor: 'rgba(255,255,255,0.10)',
+      gridMajor: 'rgba(255,250,238,0.30)',
+      border: '#4a4740',
+      accent: 'rgba(255,248,230,0.52)',
+      label: 'KZ'
+    })).tex, 0.84, 0.08),
+    ljBlock: mkMat(makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
+      base: '#b84048',
+      sub: '#a83840',
+      gridMinor: 'rgba(255,255,255,0.12)',
+      gridMajor: 'rgba(255,235,235,0.36)',
+      border: '#661a20',
+      accent: 'rgba(255,240,240,0.72)',
+      stripes: 'rgba(255,255,255,0.14)',
+      label: 'LJ'
+    })).tex, 0.72, 0.12, 0x991b1b, 0.10),
+    ladderRail: new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      roughness: 0.35,
+      metalness: 0.72,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.22
+    }),
+    ladderRung: new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      roughness: 0.28,
+      metalness: 0.85
+    })
   };
+}
+
+// 3D Steel-Rung KZ Climbable Ladder Mesh Builder
+export function createLadderMesh(b, materials) {
+  const group = new THREE.Group();
+  const isFacingZ = b.w >= b.d; // Wide along X -> rungs span X
+  const span = isFacingZ ? b.w : b.d;
+  const railOff = Math.max(12, span / 2 - 4);
+  const railGeo = new THREE.BoxGeometry(5, b.h, 5);
+
+  const rail1 = new THREE.Mesh(railGeo, materials.ladderRail);
+  const rail2 = new THREE.Mesh(railGeo, materials.ladderRail);
+  if (isFacingZ) {
+    rail1.position.set(-railOff, 0, 0);
+    rail2.position.set(railOff, 0, 0);
+  } else {
+    rail1.position.set(0, 0, -railOff);
+    rail2.position.set(0, 0, railOff);
+  }
+  rail1.castShadow = true; rail2.castShadow = true;
+  group.add(rail1, rail2);
+
+  const rungGeo = isFacingZ
+    ? new THREE.BoxGeometry(railOff * 2, 3.5, 4)
+    : new THREE.BoxGeometry(4, 3.5, railOff * 2);
+
+  const rungStep = 24;
+  for (let y = -b.h / 2 + 14; y <= b.h / 2 - 10; y += rungStep) {
+    const rung = new THREE.Mesh(rungGeo, materials.ladderRung);
+    rung.position.y = y;
+    rung.castShadow = true;
+    group.add(rung);
+  }
+
+  group.position.set(b.cx, b.topY - b.h / 2, b.cz);
+  return group;
 }
 
 // 3D Triangular Prism Surf Ramp Geometry (matches physics wedge 1-to-1 with crisp world-space UVs!)
