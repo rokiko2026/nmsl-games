@@ -1,4 +1,4 @@
-// 128Hz Source/CS-style BHOP Movement & Axis-Separated AABB Physics Engine
+// 128Hz Source/CS-style BHOP & SURF Movement + Axis-Separated AABB + Wedge Ramp Physics Engine
 export const TICK_RATE = 128;
 export const TICK_DT = 1 / TICK_RATE;
 
@@ -15,15 +15,16 @@ export const DEFAULT_CVARS = {
   maxWalkSpeed: 250,
   crouchSpeed: 110,
   groundAccel: 10,
-  airAccel: 150,       // 100 = classic CS:S, 150 = smooth browser BHOP, 1000 = easy surf/bhop
+  airAccel: 150,       // 100 = classic CS:S, 150 = smooth BHOP, 300+ = buttery Surf
   airWishCap: 30,
   friction: 4.0,
   stopSpeed: 100,
   jumpVel: 302,        // ~57u jump height, ~0.755s airtime
-  startSpeedCap: 290,  // Prevent pre-strafe speed exploits leaving Start Zone
+  startSpeedCap: 290,  // ONLY speed cap: inside Start Zone before run timer begins
   bhopGraceTime: 0.24, // Grace time on orange BHOP pad before teleporting to stage start
   coyoteTime: 0.0,     // Edge forgiveness window (enabled in mobile assist mode)
   mobileAssist: false, // Gentle air-strafe boost + extra grace time for touch play
+  isSurfMap: false,    // Higher air-strafe responsiveness for smooth ramp surfing
   autoBhop: true
 };
 
@@ -49,6 +50,7 @@ export class BhopPhysics {
     this.height = HULL.STAND_H;
     this.eyeOffset = HULL.STAND_EYE;
     this.grounded = false;
+    this.onRamp = false;
     this.groundBlock = null;
     this.bhopPadTime = 0;
     this.coyoteTimer = 0;
@@ -63,6 +65,10 @@ export class BhopPhysics {
 
   getHorizSpeed() {
     return Math.hypot(this.vx, this.vz);
+  }
+
+  getTotalSpeed() {
+    return Math.hypot(this.vx, this.vy, this.vz);
   }
 
   getSyncPercent() {
@@ -84,6 +90,7 @@ export class BhopPhysics {
     const maxY = y + HULL.STAND_H - 0.05;
     for (let i = 0; i < solids.length; i++) {
       const b = solids[i];
+      if (b.shape === 'ramp') continue;
       if (x + hw > b.minX && x - hw < b.maxX &&
           z + hw > b.minZ && z - hw < b.maxZ &&
           maxY > b.minY && minY < b.maxY) {
@@ -97,7 +104,6 @@ export class BhopPhysics {
     if (wantCrouch && !this.crouching) {
       this.crouching = true;
       if (!this.grounded) {
-        // Source crouch-jump: pull feet up in mid-air without jerking camera eye height
         const diff = HULL.STAND_H - HULL.CROUCH_H;
         this.y += diff;
         this.prevY += diff;
@@ -150,6 +156,7 @@ export class BhopPhysics {
     this.vz += accelSpeed * wishZ;
   }
 
+  // Standard Source PM_AirAccelerate: NEVER caps total speed — unlimited speed scaling!
   airAccelerate(wishX, wishZ, wishSpeed, accel, dt, capOverride = null) {
     const cap = capOverride !== null ? capOverride : this.cvars.airWishCap;
     const wishCap = Math.min(wishSpeed, cap);
@@ -168,16 +175,14 @@ export class BhopPhysics {
     this.prevY = this.y;
     this.prevZ = this.z;
 
-    // Jump buffer for scroll-wheel / crisp manual hops
     if (input.jumpPressed) {
-      this.jumpBuffer = 8; // ~62ms buffer
+      this.jumpBuffer = 8;
     } else if (this.jumpBuffer > 0) {
       this.jumpBuffer--;
     }
 
     this.updateCrouch(input.crouch, solids);
 
-    // Compute horizontal wish direction from yaw + WASD
     const fwdX = -Math.sin(this.yaw);
     const fwdZ = -Math.cos(this.yaw);
     const rightX = Math.cos(this.yaw);
@@ -196,8 +201,12 @@ export class BhopPhysics {
 
     const wantJump = (this.cvars.autoBhop && input.jumpHeld) || this.jumpBuffer > 0;
     const assist = Boolean(this.cvars.mobileAssist);
+    const isSurf = Boolean(this.cvars.isSurfMap);
+
     const effectiveJumpVel = assist ? Math.max(this.cvars.jumpVel, 316) : this.cvars.jumpVel;
-    const effectiveAirAccel = assist ? Math.max(this.cvars.airAccel, 380) : this.cvars.airAccel;
+    let effectiveAirAccel = this.cvars.airAccel;
+    if (isSurf) effectiveAirAccel = Math.max(effectiveAirAccel, 260);
+    if (assist) effectiveAirAccel = Math.max(effectiveAirAccel, 380);
     const effectiveAirCap = assist ? 36 : this.cvars.airWishCap;
     const effectiveGrace = assist ? 0.62 : this.cvars.bhopGraceTime;
     const canCoyoteJump = !this.grounded && this.coyoteTimer > 0 && this.vy <= 40;
@@ -205,7 +214,6 @@ export class BhopPhysics {
 
     if (this.grounded || (canCoyoteJump && wantJump)) {
       if (wantJump) {
-        // Frictionless BHOP takeoff (or mobile coyote-edge rescue jump)!
         const speedBefore = this.getHorizSpeed();
         this.vy = effectiveJumpVel;
         this.grounded = false;
@@ -216,7 +224,6 @@ export class BhopPhysics {
         this.jumps++;
         jumpedThisTick = true;
 
-        // Apply slight air-accel even on jump tick (Source behavior)
         if (wishSpeed > 0) {
           this.airAccelerate(wishX, wishZ, this.cvars.maxWalkSpeed, effectiveAirAccel, dt, effectiveAirCap);
         }
@@ -227,7 +234,6 @@ export class BhopPhysics {
         if (wishSpeed > 0) {
           this.accelerate(wishX, wishZ, wishSpeed, this.cvars.groundAccel, dt);
         }
-        // Footstep rhythm when walking on safe platforms
         const spd = this.getHorizSpeed();
         if (spd > 60) {
           this.stepDist += spd * dt;
@@ -238,53 +244,49 @@ export class BhopPhysics {
         }
       }
     } else {
-      // Airborne: Source Air Strafing
       if (this.coyoteTimer > 0) this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
       const speedBefore = this.getHorizSpeed();
       if (wishSpeed > 0) {
         this.airAccelerate(wishX, wishZ, this.cvars.maxWalkSpeed, effectiveAirAccel, dt, effectiveAirCap);
       }
-      // Mobile assist: gentle forward momentum aid when strafing cleanly with touch keys
+      // Mobile assist: gentle forward momentum aid when strafing cleanly (NO speed cap!)
       if (assist && input.side !== 0 && input.side * input.yawDelta < -0.0001) {
         const spd = this.getHorizSpeed();
-        if (spd > 180 && spd < 720) {
+        if (spd > 180) {
           const boost = 1 + 0.12 * dt;
           this.vx *= boost;
           this.vz *= boost;
         }
       }
-      // Track air-strafe sync when actively steering in air
       if (Math.abs(input.yawDelta) > 0.00015 && input.side !== 0) {
         this.syncTotal++;
-        // Turning right (yawDelta < 0) with D (side > 0) or left (yawDelta > 0) with A (side < 0)
         if (input.side * input.yawDelta < 0 || this.getHorizSpeed() > speedBefore + 0.05) {
           this.syncGood++;
         }
       }
     }
 
-    // Half-gravity before move (symplectic / Source style)
+    // Half-gravity before move
     if (!this.grounded) {
       this.vy -= this.cvars.gravity * 0.5 * dt;
     }
 
-    // Sub-step move at very high speeds to prevent any tunneling
+    // Dynamic sub-stepping so even 3500+ u/s unlimited Surf speeds never tunnel through geometry
     const totalMove = Math.hypot(this.vx * dt, this.vy * dt, this.vz * dt);
-    const steps = totalMove > 10 ? 2 : 1;
+    const steps = Math.max(1, Math.min(10, Math.ceil(totalMove / 8)));
     const subDt = dt / steps;
     const wasGrounded = this.grounded;
     let landingImpact = 0;
+    let touchedRamp = false;
 
     for (let s = 0; s < steps; s++) {
-      // 1. Move X
+      // 1. Axis-separated AABB collisions
       this.x += this.vx * subDt;
       this.resolveAxisX(solids);
 
-      // 2. Move Z
       this.z += this.vz * subDt;
       this.resolveAxisZ(solids);
 
-      // 3. Move Y
       const oldY = this.y;
       const oldVy = this.vy;
       this.y += this.vy * subDt;
@@ -292,6 +294,19 @@ export class BhopPhysics {
       if (hitGround && !wasGrounded && oldVy < -140) {
         landingImpact = Math.max(landingImpact, -oldVy);
       }
+
+      // 2. Source Surf Ramp wedge plane collisions (ClipVelocity slide without ground friction!)
+      if (this.resolveSurfRamps(oldY, solids, subDt)) {
+        touchedRamp = true;
+      }
+    }
+
+    this.onRamp = touchedRamp;
+    if (touchedRamp) {
+      // Steep surf ramp: always airborne (zero ground friction!)
+      this.grounded = false;
+      this.groundBlock = null;
+      this.bhopPadTime = 0;
     }
 
     // Second half-gravity
@@ -299,7 +314,7 @@ export class BhopPhysics {
       this.vy -= this.cvars.gravity * 0.5 * dt;
     }
 
-    // Verify we still have ground directly underneath when walking
+    // Verify ground support on flat blocks
     if (this.grounded && !jumpedThisTick) {
       const support = this.findGroundSupport(solids);
       if (!support) {
@@ -316,15 +331,14 @@ export class BhopPhysics {
       this.coyoteTimer = assist ? 0.11 : this.cvars.coyoteTime;
     }
 
-    if (landingImpact > 0 && callbacks && callbacks.onLand) {
+    if (landingImpact > 0 && !touchedRamp && callbacks && callbacks.onLand) {
       callbacks.onLand(landingImpact);
     }
 
-    // Track peak speed
     const spdNow = this.getHorizSpeed();
     if (spdNow > this.maxSpeed) this.maxSpeed = spdNow;
 
-    // Special block interactions when grounded
+    // Special block interactions
     if (this.grounded && this.groundBlock) {
       const gb = this.groundBlock;
       if (gb.type === 'boost') {
@@ -353,6 +367,132 @@ export class BhopPhysics {
     }
   }
 
+  // True Source-style Surf Wedge Collision + ClipVelocity Slide
+  resolveSurfRamps(oldY, solids, subDt = TICK_DT) {
+    const hw = HULL.HALF_W;
+    let hitAny = false;
+
+    for (let i = 0; i < solids.length; i++) {
+      const r = solids[i];
+      if (r.shape !== 'ramp') continue;
+
+      // Broadphase AABB check
+      if (this.x + hw <= r.minX || this.x - hw >= r.maxX) continue;
+      if (this.z + hw <= r.minZ || this.z - hw >= r.maxZ) continue;
+      if (this.y >= r.maxY + 2 || this.y + this.height <= r.minY) continue;
+
+      // Bottom face ceiling bonk when jumping from underneath a floating ramp
+      if (oldY + this.height <= r.minY + 4 && this.vy > 0) {
+        this.y = r.minY - this.height;
+        this.vy = 0;
+        continue;
+      }
+
+      // Compute slope coordinate perpendicular to ramp's run axis
+      // axis === 'z': cross-section is X-Y (ramp runs along Z)
+      // axis === 'x': cross-section is Z-Y (ramp runs along X)
+      const isZAxis = r.axis !== 'x';
+      const rel = isZAxis ? (this.x - r.cx) : (this.z - r.cz);
+      const halfSpan = isZAxis ? r.w / 2 : r.d / 2;
+
+      let slopeSign = 0; // -1 = negative side (-X or -Z), +1 = positive side (+X or +Z)
+      if (r.side === 'left') slopeSign = -1;
+      else if (r.side === 'right') slopeSign = 1;
+      else slopeSign = rel < 0 ? -1 : 1; // Double-sided A-frame spine
+
+      // For a single-sided ramp, check solid vertical back wall beyond its vertical edge
+      if (r.side === 'left' && rel > halfSpan - 2) {
+        const push = (halfSpan + hw) - rel;
+        if (push > 0 && this.y < r.maxY - 6) {
+          if (isZAxis) { this.x += push; if (this.vx < 0) this.vx = 0; }
+          else { this.z += push; if (this.vz < 0) this.vz = 0; }
+        }
+        continue;
+      }
+      if (r.side === 'right' && rel < -halfSpan + 2) {
+        const push = rel - (-halfSpan - hw);
+        if (push > 0 && this.y < r.maxY - 6) {
+          if (isZAxis) { this.x -= push; if (this.vx > 0) this.vx = 0; }
+          else { this.z -= push; if (this.vz > 0) this.vz = 0; }
+        }
+        continue;
+      }
+
+      // Slope plane passes through apex (rel = 0, y = r.maxY) and edge (rel = slopeSign * halfSpan, y = r.minY)
+      const runSpan = r.side === 'both' ? halfSpan : r.w;
+      const slopeW = r.side === 'both' ? halfSpan : (isZAxis ? r.w : r.d);
+      const slopeH = r.h;
+      const invLen = 1 / Math.hypot(slopeH, slopeW);
+
+      // Outward unit normal pointing UP and OUTWARD along slopeSign
+      const nSide = slopeSign * slopeH * invLen;
+      const ny = slopeW * invLen;
+      const nx = isZAxis ? nSide : 0;
+      const nz = isZAxis ? 0 : nSide;
+
+      // Closest bottom corner of player's hull facing the slope
+      const contactRel = rel - slopeSign * hw;
+      const apexRel = r.side === 'both' ? 0 : -slopeSign * halfSpan;
+      const signedDist = (contactRel - apexRel) * nSide + (this.y - r.maxY) * ny;
+
+      if (signedDist < 0 && signedDist > -90) {
+        // Push player out along slope normal
+        const pen = -signedDist + 0.05;
+        this.x += nx * pen;
+        this.y += ny * pen;
+        this.z += nz * pen;
+
+        // Source PM_ClipVelocity: remove velocity into ramp, preserve ALL tangential surf momentum!
+        const into = this.vx * nx + this.vy * ny + this.vz * nz;
+        if (into < 0) {
+          this.vx -= nx * into;
+          this.vy -= ny * into;
+          this.vz -= nz * into;
+        }
+
+        // Authentic CS Surf ramp glide: convert slope dive & ramp hug into unlimited forward speed,
+        // and allow smooth upward flick-launch at ramp tail based on camera pitch!
+        const runVel = isZAxis ? this.vz : this.vx;
+        const lookRun = isZAxis ? -Math.cos(this.yaw) : -Math.sin(this.yaw);
+        const runSign = Math.abs(runVel) > 25 ? Math.sign(runVel) : (Math.sign(lookRun) || -1);
+        const surfSubDt = subDt;
+
+        // Smooth downhill surf acceleration (stronger when diving down the ramp, unlimited speed!)
+        const pitchSin = Math.sin(this.pitch);
+        const diveBonus = Math.max(0, -pitchSin) * 620;
+        const surfAccel = (460 + diveBonus) * surfSubDt;
+        if (isZAxis) {
+          this.vz += runSign * surfAccel;
+        } else {
+          this.vx += runSign * surfAccel;
+        }
+
+        // Smooth vertical board steering ALONG the ramp tangent (keeps you glued to the ramp while carving up to launch!)
+        const hSpd = Math.hypot(this.vx, this.vz);
+        if (hSpd > 260) {
+          const targetVy = pitchSin * Math.min(hSpd * 0.9, 1200);
+          const deltaVy = (targetVy - this.vy) * Math.min(1, surfSubDt * 12.0);
+          // Project delta along the slope's upward/downward tangent so carving up never detaches early!
+          const tanY = Math.abs(nSide);
+          const tanSide = -slopeSign * ny;
+          const stepAlongSlope = deltaVy / Math.max(0.25, tanY);
+          this.vy += stepAlongSlope * tanY;
+          if (isZAxis) this.vx += stepAlongSlope * tanSide;
+          else this.vz += stepAlongSlope * tanSide;
+          const into2 = this.vx * nx + this.vy * ny + this.vz * nz;
+          if (into2 < 0) {
+            this.vx -= nx * into2;
+            this.vy -= ny * into2;
+            this.vz -= nz * into2;
+          }
+        }
+        hitAny = true;
+      }
+    }
+
+    return hitAny;
+  }
+
   resolveAxisX(solids) {
     const hw = HULL.HALF_W;
     const minY = this.y + 0.6;
@@ -362,6 +502,7 @@ export class BhopPhysics {
 
     for (let i = 0; i < solids.length; i++) {
       const b = solids[i];
+      if (b.shape === 'ramp') continue;
       if (maxY <= b.minY || minY >= b.maxY) continue;
       if (maxZ <= b.minZ || minZ >= b.maxZ) continue;
       if (this.x + hw > b.minX && this.x - hw < b.maxX) {
@@ -381,11 +522,12 @@ export class BhopPhysics {
 
     for (let i = 0; i < solids.length; i++) {
       const b = solids[i];
+      if (b.shape === 'ramp') continue;
       if (maxY <= b.minY || minY >= b.maxY) continue;
       if (maxX <= b.minX || minX >= b.maxX) continue;
       if (this.z + hw > b.minZ && this.z - hw < b.maxZ) {
         if (this.vz > 0) this.z = b.minZ - hw;
-        else if (this.vz < 0) this.z = b.maxZ + hw;
+        else if (this.vz < 0) this.vz = b.maxZ + hw;
         this.vz = 0;
       }
     }
@@ -401,6 +543,7 @@ export class BhopPhysics {
     let landed = false;
     for (let i = 0; i < solids.length; i++) {
       const b = solids[i];
+      if (b.shape === 'ramp') continue;
       if (maxX <= b.minX || minX >= b.maxX) continue;
       if (maxZ <= b.minZ || minZ >= b.maxZ) continue;
 
@@ -431,6 +574,7 @@ export class BhopPhysics {
 
     for (let i = 0; i < solids.length; i++) {
       const b = solids[i];
+      if (b.shape === 'ramp') continue;
       if (maxX <= b.minX || minX >= b.maxX) continue;
       if (maxZ <= b.minZ || minZ >= b.maxZ) continue;
       if (Math.abs(this.y - b.maxY) <= 1.2) {

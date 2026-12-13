@@ -1,6 +1,13 @@
 import { DurableObject } from 'cloudflare:workers';
 
-const ALLOWED_MAPS = new Set(['bhop_dev_eazy', 'bhop_orange_towers', 'bhop_skyway_pro']);
+const ALLOWED_MAPS = new Set([
+  'bhop_dev_eazy',
+  'bhop_orange_towers',
+  'bhop_skyway_pro',
+  'surf_mesa_sunset',
+  'surf_kitsune_neon',
+  'surf_glacial_zen'
+]);
 const PALETTE = [
   '#38bdf8', '#fb923c', '#34d399', '#f472b6',
   '#a78bfa', '#fbbf24', '#2dd4bf', '#f87171'
@@ -228,7 +235,7 @@ export class BhopRoom extends DurableObject {
         y: Math.round(y * 10) / 10,
         z: Math.round(z * 10) / 10,
         yaw: Math.round(yaw * 1000) / 1000,
-        speed: Math.max(0, Math.min(9999, Math.round(Number(msg.speed) || 0))),
+        speed: Math.max(0, Math.min(99999, Math.round(Number(msg.speed) || 0))),
         crouching: Boolean(msg.c),
         stage: Math.max(1, Math.min(20, Math.round(Number(msg.st) || 1)))
       };

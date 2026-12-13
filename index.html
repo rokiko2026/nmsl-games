@@ -755,6 +755,49 @@
     color: var(--muted);
   }
 
+  .section-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 16px;
+    margin-bottom: 10px;
+  }
+
+  .section-title-row .section-title {
+    margin: 0;
+  }
+
+  .mode-tabs {
+    display: flex;
+    gap: 6px;
+  }
+
+  .mode-tab {
+    padding: 4px 11px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s;
+  }
+  .mode-tab:hover { color: #fff; border-color: rgba(255, 255, 255, 0.35); }
+  .mode-tab.active {
+    background: var(--orange);
+    border-color: var(--orange);
+    color: #0b0f16;
+  }
+
+  .map-card .map-tier.surf {
+    background: rgba(56, 189, 248, 0.18);
+    color: #7dd3fc;
+  }
+
   .map-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1079,9 +1122,9 @@
   <div class="menu-card">
     <div class="menu-head">
       <div>
-        <div class="menu-eyebrow">NMSL.KZ.CI · CS CLASSIC 128-TICK BHOP</div>
-        <h1>经典连跳训练场 · BHOP</h1>
-        <p>Source 128Hz 空中加速物理 · 经典灰橙训练图 · 支持电脑键鼠与手机触屏</p>
+        <div class="menu-eyebrow">NMSL.KZ.CI · CS CLASSIC 128-TICK BHOP &amp; SURF</div>
+        <h1>经典连跳 &amp; 滑翔训练场</h1>
+        <p>Source 128Hz 无限速空速物理 · 3 张经典 BHOP 图 + 3 张多风格 SURF 滑翔图 · 双端联机</p>
       </div>
       <div class="menu-actions">
         <button class="btn-ghost" id="pcFsBtn" type="button">⛶ 全屏模式</button>
@@ -1090,7 +1133,14 @@
       </div>
     </div>
 
-    <div class="section-title">选择地图（点击即切换）</div>
+    <div class="section-title-row">
+      <div class="section-title">选择地图（点击即切换）</div>
+      <div class="mode-tabs" id="modeTabs">
+        <button class="mode-tab active" data-mode="all" type="button">全部 (6)</button>
+        <button class="mode-tab" data-mode="bhop" type="button">BHOP 连跳 (3)</button>
+        <button class="mode-tab" data-mode="surf" type="button">SURF 滑翔 (3)</button>
+      </div>
+    </div>
     <div class="map-grid" id="mapGrid"></div>
 
     <div class="section-title">操控与物理设置</div>
@@ -1159,12 +1209,13 @@
     </div>
 
     <div class="guide-box">
-      <b>电脑操作：</b>离开绿区自动计时；起跳后松开 W，按住 <kbd>Space</kbd>（或滚轮）连跳，空中按 <kbd>A</kbd>+左转、<kbd>D</kbd>+右转叠加速度。蹲跳可用 <kbd>Ctrl</kbd> / <kbd>Shift</kbd> / <kbd>C</kbd>（全屏模式下已自动启用键盘锁防止 <kbd>Ctrl+W</kbd> 误关标签页）。<kbd>R</kbd> 重开 · <kbd>1</kbd>/<kbd>2</kbd> 存读点 · <kbd>T</kbd> 公屏发言 · <kbd>G</kbd> 幽灵 · <kbd>H</kbd> 隐藏他人 · <kbd>F</kbd> 转刀。<br>
-      <b>手机操作：</b>已默认开启<b>手机难度优化</b>（自动连跳锁、更高空速辅助、平台边缘容错与橙块 0.6s 宽限），左手 <b>← A / D →</b> 支持拇指左右滑切，右手划屏即可轻松加速！
+      <b>BHOP 连跳：</b>起跳后松开 W，按住 <kbd>Space</kbd>（或滚轮）连跳，空中 <kbd>A</kbd>+左转 / <kbd>D</kbd>+右转无限加速。<br>
+      <b>SURF 滑翔：</b>跳上斜坡后<b>不要按 W</b>！在坡面左侧按住 <kbd>D</kbd> 贴坡、在坡面右侧按住 <kbd>A</kbd> 贴坡，顺坡俯冲无限叠速，坡尾抬头即可高飞切坡！<br>
+      <b>通用快捷键：</b><kbd>Ctrl</kbd>/<kbd>Shift</kbd>/<kbd>C</kbd> 蹲跳 · <kbd>R</kbd> 重开 · <kbd>1</kbd>/<kbd>2</kbd> 存读点 · <kbd>T</kbd> 公屏发言 · <kbd>G</kbd> WR 幽灵 · <kbd>H</kbd> 隐藏他人 · <kbd>F</kbd> 蝴蝶刀花式转刀。
     </div>
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=11"></script>
+<script type="module" src="./src/main.js?v=12"></script>
 </body>
 </html>

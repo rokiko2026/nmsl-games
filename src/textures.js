@@ -376,8 +376,125 @@ export function createMaterials() {
     wall: mkMat(wallTex, 0.92, 0.10),
     start: mkMat(startTex, 0.72, 0.14, 0x10b981, 0.26),
     end: mkMat(endTex, 0.62, 0.24, 0xf59e0b, 0.42),
-    boost: mkMat(boostTex, 0.56, 0.26, 0x38bdf8, 0.65)
+    boost: mkMat(boostTex, 0.56, 0.26, 0x38bdf8, 0.65),
+    // Distinct Surf Map Materials!
+    mesaRamp: mkMat(makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
+      base: '#c96f3b',
+      sub: '#be6431',
+      gridMinor: 'rgba(60,22,5,0.12)',
+      gridMajor: 'rgba(255,232,196,0.34)',
+      border: '#6e3212',
+      accent: 'rgba(255,218,165,0.68)',
+      stripes: 'rgba(255,210,145,0.12)',
+      label: 'MESA'
+    })).tex, 0.68, 0.16, 0x9a3412, 0.08),
+    mesaWall: mkMat(makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
+      base: '#7a4533',
+      sub: '#6f3d2d',
+      gridMinor: 'rgba(0,0,0,0.10)',
+      gridMajor: 'rgba(255,214,176,0.22)',
+      border: '#422015',
+      accent: 'rgba(253,186,116,0.36)',
+      label: ''
+    })).tex, 0.86, 0.08),
+    neonRamp: mkMat(makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
+      base: '#161b2e',
+      sub: '#111626',
+      gridMinor: 'rgba(56,189,248,0.16)',
+      gridMajor: 'rgba(244,114,182,0.48)',
+      border: '#38bdf8',
+      accent: 'rgba(56,189,248,0.92)',
+      chevron: 'rgba(244,114,182,0.38)',
+      label: 'SURF'
+    })).tex, 0.34, 0.48, 0x0ea5e9, 0.42),
+    neonWall: mkMat(makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
+      base: '#141326',
+      sub: '#100f1f',
+      gridMinor: 'rgba(167,139,250,0.10)',
+      gridMajor: 'rgba(244,114,182,0.28)',
+      border: '#6d28d9',
+      accent: 'rgba(192,132,252,0.52)',
+      label: ''
+    })).tex, 0.50, 0.35, 0x4c1d95, 0.18),
+    iceRamp: mkMat(makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
+      base: '#9ad6f0',
+      sub: '#89cbe8',
+      gridMinor: 'rgba(255,255,255,0.24)',
+      gridMajor: 'rgba(255,255,255,0.58)',
+      border: '#3882a8',
+      accent: 'rgba(240,253,255,0.92)',
+      stripes: 'rgba(255,255,255,0.18)',
+      label: 'ICE'
+    })).tex, 0.20, 0.32, 0x0284c7, 0.16),
+    iceWall: mkMat(makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
+      base: '#3b5875',
+      sub: '#334e69',
+      gridMinor: 'rgba(186,230,253,0.12)',
+      gridMajor: 'rgba(186,230,253,0.32)',
+      border: '#1e3247',
+      accent: 'rgba(125,211,252,0.48)',
+      label: ''
+    })).tex, 0.45, 0.25, 0x0c4a6e, 0.12)
   };
+}
+
+// 3D Triangular Prism Surf Ramp Geometry (matches physics wedge 1-to-1 with crisp world-space UVs!)
+export function createSurfRampGeometry(w, h, d, axis = 'z', side = 'both', tileSize = 128) {
+  // Build cross-section in XY plane, extrude along Z, then rotate if axis === 'x'
+  const spanX = axis === 'z' ? w : d;
+  const runLen = axis === 'z' ? d : w;
+  const halfX = spanX / 2;
+
+  const shape = new THREE.Shape();
+  if (side === 'left') {
+    // Slopes up from (-halfX, 0) to (+halfX, h)
+    shape.moveTo(-halfX, 0);
+    shape.lineTo(halfX, 0);
+    shape.lineTo(halfX, h);
+    shape.closePath();
+  } else if (side === 'right') {
+    // Slopes down from (-halfX, h) to (+halfX, 0)
+    shape.moveTo(-halfX, 0);
+    shape.lineTo(halfX, 0);
+    shape.lineTo(-halfX, h);
+    shape.closePath();
+  } else {
+    // Classic A-frame double-sided surf spine!
+    shape.moveTo(-halfX, 0);
+    shape.lineTo(halfX, 0);
+    shape.lineTo(0, h);
+    shape.closePath();
+  }
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: runLen,
+    bevelEnabled: false
+  });
+  // Center extrusion along Z (-runLen/2 .. +runLen/2) and keep Y in [0 .. h]
+  geo.translate(0, 0, -runLen / 2);
+
+  // Normalize UVs to world-space tileSize so dev/neon/ice grids never stretch
+  const pos = geo.attributes.position;
+  const norm = geo.attributes.normal;
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i), py = pos.getY(i), pz = pos.getZ(i);
+    const nz = Math.abs(norm.getZ(i));
+    if (nz > 0.7) {
+      uv.setXY(i, px / tileSize, py / tileSize);
+    } else {
+      const slopeDist = Math.hypot(px, py);
+      uv.setXY(i, pz / tileSize, slopeDist / tileSize);
+    }
+  }
+  uv.needsUpdate = true;
+
+  if (axis === 'x') {
+    // Rotate -90° around Y: (x, y, z) -> (-z, y, x), preserving exact sign match with rel = z - cz!
+    geo.rotateY(-Math.PI / 2);
+  }
+  geo.computeVertexNormals();
+  return geo;
 }
 
 // World-space UV BoxGeometry so every face has crisp, undistorted 128u Hammer dev tiles
@@ -403,61 +520,118 @@ export function createTiledBoxGeometry(w, h, d, tileSize = 128) {
   return geo;
 }
 
-// High-craft CS2 daylight sky dome with HDR sun halo, Rayleigh blue zenith & painted sunlit clouds
-export function createSkyDome() {
+// Theme-aware Sky Dome (supports 'classic', 'sunset', 'cyber', 'arctic')
+export function createSkyDome(theme = 'classic') {
   const canvas = document.createElement('canvas');
   canvas.width = 2048;
   canvas.height = 1024;
   const ctx = canvas.getContext('2d');
 
-  // Rich Rayleigh sky gradient
   const grad = ctx.createLinearGradient(0, 0, 0, 1024);
-  grad.addColorStop(0.00, '#133b72');
-  grad.addColorStop(0.20, '#2c68b2');
-  grad.addColorStop(0.42, '#7db6e6');
-  grad.addColorStop(0.51, '#d7eaf8');
-  grad.addColorStop(0.55, '#eef3f8');
-  grad.addColorStop(0.66, '#a6bdd4');
-  grad.addColorStop(0.84, '#64768a');
-  grad.addColorStop(1.00, '#384452');
+  if (theme === 'sunset') {
+    grad.addColorStop(0.00, '#1d1b3a');
+    grad.addColorStop(0.22, '#5c2d52');
+    grad.addColorStop(0.42, '#c85a3b');
+    grad.addColorStop(0.51, '#f4a261');
+    grad.addColorStop(0.56, '#ffd29d');
+    grad.addColorStop(0.70, '#8d5342');
+    grad.addColorStop(1.00, '#2e1b18');
+  } else if (theme === 'cyber') {
+    grad.addColorStop(0.00, '#040510');
+    grad.addColorStop(0.28, '#0c1030');
+    grad.addColorStop(0.46, '#27144d');
+    grad.addColorStop(0.52, '#6b1d6c');
+    grad.addColorStop(0.56, '#1c3b6b');
+    grad.addColorStop(0.72, '#0a0f24');
+    grad.addColorStop(1.00, '#03040a');
+  } else if (theme === 'arctic') {
+    grad.addColorStop(0.00, '#091b33');
+    grad.addColorStop(0.24, '#133c63');
+    grad.addColorStop(0.44, '#3a7ca5');
+    grad.addColorStop(0.52, '#b6e3f4');
+    grad.addColorStop(0.56, '#dff5ff');
+    grad.addColorStop(0.74, '#79a8c4');
+    grad.addColorStop(1.00, '#263d52');
+  } else {
+    grad.addColorStop(0.00, '#133b72');
+    grad.addColorStop(0.20, '#2c68b2');
+    grad.addColorStop(0.42, '#7db6e6');
+    grad.addColorStop(0.51, '#d7eaf8');
+    grad.addColorStop(0.55, '#eef3f8');
+    grad.addColorStop(0.66, '#a6bdd4');
+    grad.addColorStop(0.84, '#64768a');
+    grad.addColorStop(1.00, '#384452');
+  }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 2048, 1024);
 
-  // Soft sunlit cumulus clouds with warm top highlights & cool underside
-  const drawCloudPuff = (cx, cy, rx, ry, alpha) => {
-    const cg = ctx.createRadialGradient(cx, cy - ry * 0.2, rx * 0.08, cx, cy, rx);
-    cg.addColorStop(0, `rgba(255, 253, 246, ${alpha})`);
-    cg.addColorStop(0.45, `rgba(241, 248, 255, ${alpha * 0.65})`);
-    cg.addColorStop(0.78, `rgba(194, 214, 236, ${alpha * 0.25})`);
-    cg.addColorStop(1, 'rgba(194, 214, 236, 0)');
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(1, ry / rx);
-    ctx.fillStyle = cg;
-    ctx.beginPath();
-    ctx.arc(0, 0, rx, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  };
+  if (theme === 'cyber') {
+    // Crisp starfield + synthwave neon horizon glow
+    for (let i = 0; i < 420; i++) {
+      const sx = (i * 389 + 47) % 2048;
+      const sy = (i * 211 + 29) % 480;
+      const r = (i % 3 === 0) ? 2.2 : 1.2;
+      ctx.fillStyle = i % 5 === 0 ? 'rgba(125,211,252,0.9)' : 'rgba(255,255,255,0.75)';
+      ctx.fillRect(sx, sy, r, r);
+    }
+    const sunG = ctx.createRadialGradient(1024, 500, 12, 1024, 500, 340);
+    sunG.addColorStop(0.0, 'rgba(244, 114, 182, 0.92)');
+    sunG.addColorStop(0.25, 'rgba(168, 85, 247, 0.45)');
+    sunG.addColorStop(0.6, 'rgba(56, 189, 248, 0.16)');
+    sunG.addColorStop(1.0, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = sunG;
+    ctx.fillRect(0, 0, 2048, 1024);
+  } else if (theme === 'arctic') {
+    // Shimmering emerald-cyan northern aurora ribbons
+    for (let a = 0; a < 5; a++) {
+      ctx.save();
+      ctx.strokeStyle = a % 2 === 0 ? 'rgba(52, 211, 153, 0.24)' : 'rgba(56, 189, 248, 0.22)';
+      ctx.lineWidth = 44 + a * 12;
+      ctx.beginPath();
+      const baseY = 170 + a * 34;
+      ctx.moveTo(0, baseY);
+      for (let x = 0; x <= 2048; x += 256) {
+        ctx.lineTo(x, baseY + Math.sin(x * 0.005 + a * 1.4) * 58);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else {
+    // Painted sunlit clouds (warm gold for sunset, crisp white for classic)
+    const isSunset = theme === 'sunset';
+    const drawCloudPuff = (cx, cy, rx, ry, alpha) => {
+      const cg = ctx.createRadialGradient(cx, cy - ry * 0.2, rx * 0.08, cx, cy, rx);
+      cg.addColorStop(0, isSunset ? `rgba(255, 214, 168, ${alpha})` : `rgba(255, 253, 246, ${alpha})`);
+      cg.addColorStop(0.5, isSunset ? `rgba(224, 122, 95, ${alpha * 0.55})` : `rgba(241, 248, 255, ${alpha * 0.62})`);
+      cg.addColorStop(1, 'rgba(194, 214, 236, 0)');
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(1, ry / rx);
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
 
-  for (let i = 0; i < 42; i++) {
-    const cx = (i * 239 + 90) % 2048;
-    const cy = 270 + (i % 6) * 44;
-    const rx = 100 + (i % 4) * 58;
-    const ry = 28 + (i % 3) * 16;
-    drawCloudPuff(cx, cy, rx, ry, 0.36);
+    for (let i = 0; i < 42; i++) {
+      const cx = (i * 239 + 90) % 2048;
+      const cy = 270 + (i % 6) * 44;
+      const rx = 100 + (i % 4) * 58;
+      const ry = 28 + (i % 3) * 16;
+      drawCloudPuff(cx, cy, rx, ry, 0.36);
+    }
+
+    const sx = isSunset ? 1024 : 1320;
+    const sy = isSunset ? 430 : 250;
+    const sunGlow = ctx.createRadialGradient(sx, sy, 6, sx, sy, 420);
+    sunGlow.addColorStop(0.00, 'rgba(255, 254, 242, 1)');
+    sunGlow.addColorStop(0.08, isSunset ? 'rgba(255, 198, 125, 0.95)' : 'rgba(255, 246, 214, 0.96)');
+    sunGlow.addColorStop(0.24, isSunset ? 'rgba(244, 114, 70, 0.42)' : 'rgba(255, 232, 180, 0.42)');
+    sunGlow.addColorStop(1.00, 'rgba(255, 224, 175, 0)');
+    ctx.fillStyle = sunGlow;
+    ctx.fillRect(0, 0, 2048, 1024);
   }
-
-  // Radiant golden afternoon sun disc + wide warm Mie scattering bloom
-  const sx = 1320, sy = 250;
-  const sunGlow = ctx.createRadialGradient(sx, sy, 6, sx, sy, 380);
-  sunGlow.addColorStop(0.00, 'rgba(255, 254, 245, 1)');
-  sunGlow.addColorStop(0.06, 'rgba(255, 246, 214, 0.96)');
-  sunGlow.addColorStop(0.20, 'rgba(255, 232, 180, 0.42)');
-  sunGlow.addColorStop(0.55, 'rgba(255, 224, 175, 0.12)');
-  sunGlow.addColorStop(1.00, 'rgba(255, 224, 175, 0)');
-  ctx.fillStyle = sunGlow;
-  ctx.fillRect(0, 0, 2048, 1024);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { createMaterials, createTiledBoxGeometry, createSkyDome, createSkyEnvironment } from './textures.js?v=10';
-import { BhopPhysics, TICK_DT } from './physics.js?v=9';
-import { MAPS } from './maps.js';
+import { createMaterials, createTiledBoxGeometry, createSurfRampGeometry, createSkyDome, createSkyEnvironment } from './textures.js?v=12';
+import { BhopPhysics, TICK_DT } from './physics.js?v=12';
+import { MAPS } from './maps.js?v=12';
 import { sfx } from './audio.js?v=8';
 import { createKnifeViewmodel, KNIFE_SKINS } from './viewmodel.js?v=8';
 import { MultiplayerClient } from './net.js?v=7';
@@ -127,6 +127,8 @@ const pcFsBtn = document.getElementById('pcFsBtn');
 const resumeBtn = document.getElementById('resumeBtn');
 const restartBtn = document.getElementById('restartBtn');
 const mapGrid = document.getElementById('mapGrid');
+const modeTabs = document.getElementById('modeTabs');
+let mapFilterMode = 'all';
 const sensSlider = document.getElementById('sensSlider');
 const sensNum = document.getElementById('sensNum');
 const fovSlider = document.getElementById('fovSlider');
@@ -213,10 +215,68 @@ const knifeGlintLight = new THREE.PointLight(0xfff4e0, 1.35, 85, 1.4);
 knifeGlintLight.position.set(14, 10, -8);
 camera.add(knifeGlintLight);
 
-scene.add(createSkyDome());
+let skyDomeMesh = createSkyDome('classic');
+let activeTheme = 'classic';
+scene.add(skyDomeMesh);
 const skyEnvRT = createSkyEnvironment(renderer);
 const postFX = new UltraPostFX(renderer);
 const atmosphere = createWorldAtmosphere(scene);
+
+const THEME_LIGHTING = {
+  classic: {
+    bg: 0x9fc4e8, fog: 0xbed5ec, fogDensity: 0.000125,
+    hemiSky: 0xa6d4ff, hemiGround: 0x6b5f52, hemiInt: 0.78,
+    sunCol: 0xfff5e0, sunInt: 1.55,
+    fillCol: 0x8ec5fc, fillInt: 0.45
+  },
+  sunset: {
+    bg: 0xd88c6a, fog: 0xe2a07a, fogDensity: 0.00011,
+    hemiSky: 0xffcfa3, hemiGround: 0x5c3645, hemiInt: 0.85,
+    sunCol: 0xffb76b, sunInt: 1.75,
+    fillCol: 0xa78bfa, fillInt: 0.48
+  },
+  cyber: {
+    bg: 0x0b0e22, fog: 0x12142b, fogDensity: 0.000105,
+    hemiSky: 0x38bdf8, hemiGround: 0x4c1d95, hemiInt: 0.92,
+    sunCol: 0xc4b5fd, sunInt: 1.25,
+    fillCol: 0xf472b6, fillInt: 0.65
+  },
+  arctic: {
+    bg: 0x7cb8d8, fog: 0x9ccfe8, fogDensity: 0.00010,
+    hemiSky: 0x99f6e4, hemiGround: 0x3b5978, hemiInt: 0.92,
+    sunCol: 0xe6f7ff, sunInt: 1.48,
+    fillCol: 0x7dd3fc, fillInt: 0.55
+  }
+};
+
+function applyMapTheme(theme = 'classic') {
+  const key = THEME_LIGHTING[theme] ? theme : 'classic';
+  const cfg = THEME_LIGHTING[key];
+  scene.background.setHex(cfg.bg);
+  scene.fog.color.setHex(cfg.fog);
+  scene.fog.density = cfg.fogDensity;
+  hemiLight.color.setHex(cfg.hemiSky);
+  hemiLight.groundColor.setHex(cfg.hemiGround);
+  hemiLight.intensity = cfg.hemiInt;
+  sunLight.color.setHex(cfg.sunCol);
+  sunLight.intensity = cfg.sunInt;
+  fillLight.color.setHex(cfg.fillCol);
+  fillLight.intensity = cfg.fillInt;
+
+  if (activeTheme !== key) {
+    activeTheme = key;
+    if (skyDomeMesh) {
+      scene.remove(skyDomeMesh);
+      if (skyDomeMesh.geometry) skyDomeMesh.geometry.dispose();
+      if (skyDomeMesh.material) {
+        if (skyDomeMesh.material.map) skyDomeMesh.material.map.dispose();
+        skyDomeMesh.material.dispose();
+      }
+    }
+    skyDomeMesh = createSkyDome(key);
+    scene.add(skyDomeMesh);
+  }
+}
 
 // World-space impact/boost 3D spark bursts
 const WORLD_PARTICLES = 64;
@@ -575,18 +635,20 @@ function loadMap(index, announce = true) {
   zoneBeacons = [];
 
   currentMap.blocks.forEach((b) => {
-    const geo = createTiledBoxGeometry(b.w, b.h, b.d, 128);
-    let mat = materials.grey;
+    const isRamp = b.shape === 'ramp';
+    const geo = isRamp
+      ? createSurfRampGeometry(b.w, b.h, b.d, b.axis || 'z', b.side || 'both', 128)
+      : createTiledBoxGeometry(b.w, b.h, b.d, 128);
+
+    let mat = materials[b.type] || materials.grey;
     if (b.type === 'bhop') mat = materials.orange;
-    else if (b.type === 'stage') mat = materials.stage;
-    else if (b.type === 'start') mat = materials.start;
-    else if (b.type === 'end') mat = materials.end;
-    else if (b.type === 'boost') mat = materials.boost;
-    else if (b.type === 'dark') mat = materials.dark;
-    else if (b.type === 'wall') mat = materials.wall;
 
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(b.cx, b.topY - b.h / 2, b.cz);
+    if (isRamp) {
+      mesh.position.set(b.cx, b.baseY, b.cz);
+    } else {
+      mesh.position.set(b.cx, b.topY - b.h / 2, b.cz);
+    }
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mapGroup.add(mesh);
@@ -627,6 +689,12 @@ function loadMap(index, announce = true) {
     }
   });
 
+  // Configure per-map physics & visual theme (Surf vs BHOP; ONLY start zone is speed-capped!)
+  const isSurf = currentMap.mode === 'surf';
+  physics.cvars.isSurfMap = isSurf;
+  physics.cvars.startSpeedCap = isSurf ? 330 : 290;
+  applyMapTheme(currentMap.theme || 'classic');
+
   scene.add(mapGroup);
   spawnAt(1, true);
   renderMapCards();
@@ -646,13 +714,15 @@ function updateHudStatic() {
   hudStage.textContent = `Stage ${currentStage}/${currentMap.stages.length}`;
   const rec = records[currentMap.id];
   hudPb.textContent = rec && rec.bestTime ? `PB ${formatTime(rec.bestTime)}` : 'PB --:--.--';
+  const modeLabel = currentMap.mode === 'surf' ? 'SURF' : (settings.autoBhop ? 'AUTO' : 'SCROLL');
   const assistTag = physics.cvars.mobileAssist ? ' · 手机辅助' : '';
-  hudStatusPill.textContent = `${settings.autoBhop ? 'AUTO' : 'SCROLL'} · ${settings.airAccel}AA · 128T${assistTag}`;
+  hudStatusPill.textContent = `${modeLabel} · ${settings.airAccel}AA · 无限速${assistTag}`;
 }
 
 function renderMapCards() {
   mapGrid.innerHTML = '';
   MAPS.forEach((m, idx) => {
+    if (mapFilterMode !== 'all' && m.mode !== mapFilterMode) return;
     const rec = records[m.id];
     const card = document.createElement('button');
     card.type = 'button';
@@ -660,7 +730,7 @@ function renderMapCards() {
     card.innerHTML = `
       <div class="map-card-top">
         <span class="map-name">${m.name}</span>
-        <span class="map-tier">${m.tier}</span>
+        <span class="map-tier ${m.mode === 'surf' ? 'surf' : ''}">${m.tier}</span>
       </div>
       <div class="map-label">${m.label}</div>
       <div class="map-desc">${m.desc}</div>
@@ -676,6 +746,14 @@ function renderMapCards() {
     mapGrid.appendChild(card);
   });
 }
+
+modeTabs.querySelectorAll('.mode-tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    mapFilterMode = tab.getAttribute('data-mode') || 'all';
+    modeTabs.querySelectorAll('.mode-tab').forEach((t) => t.classList.toggle('active', t === tab));
+    renderMapCards();
+  });
+});
 
 function syncMenuControls() {
   sensSlider.value = String(settings.sens);
@@ -984,7 +1062,8 @@ function handleCommand(raw) {
     if (idx >= 0 && idx < MAPS.length) {
       loadMap(idx, true);
     } else {
-      addChat(`[系统] 可用地图：/map 1 (${MAPS[0].name}), /map 2 (${MAPS[1].name}), /map 3 (${MAPS[2].name})`, 'sys');
+      const list = MAPS.map((m, i) => `/map ${i + 1} (${m.name})`).join(', ');
+      addChat(`[系统] 可用地图：${list}`, 'sys');
     }
   } else if (cmd === 'auto') {
     settings.autoBhop = !settings.autoBhop;
