@@ -7,6 +7,9 @@ const ALLOWED_MAPS = new Set([
   'surf_mesa_sunset',
   'surf_kitsune_neon',
   'surf_glacial_zen',
+  'surf_lagoon_breeze',
+  'surf_neon_overdrive',
+  'surf_frost_spire',
   'kz_pine_valley',
   'kz_monolith_odyssey'
 ]);
