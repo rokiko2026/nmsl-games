@@ -18,17 +18,17 @@
 | `surf_mesa_sunset` | SURF | sunset | Tier 1 | 大漠夕阳滑翔 |
 | `surf_kitsune_neon` | SURF | cyber | Tier 2 | 赛博霓虹光廊 |
 | `surf_glacial_zen` | SURF | arctic | Tier 3 | 冰川极光极速 |
-| `surf_lagoon_breeze` | SURF | sunset | Tier 1 | 绿洲微风滑翔（新增） |
-| `surf_neon_overdrive` | SURF | cyber | Tier 2 | 霓虹超速回廊（新增） |
-| `surf_frost_spire` | SURF | arctic | Tier 3 | 霜峰极速之巅（新增） |
+| `surf_lagoon_breeze` | SURF | sunset | Tier 1 | 环礁绿洲回环（新增） |
+| `surf_neon_overdrive` | SURF | cyber | Tier 2 | 霓虹螺旋高塔（新增） |
+| `surf_frost_spire` | SURF | arctic | Tier 3 | 冰峡分岔速降（新增） |
 | `kz_pine_valley` | KZ | classic | Tier 1 | 松林山谷 · 风景入门 |
 | `kz_monolith_odyssey` | KZ | classic | 巨图 | 巨构天梯 · 10 段史诗攀爬 |
 
 ### 新增 SURF 地图介绍
 
-- **`surf_lagoon_breeze`（绿洲微风滑翔 · Sunset · Tier 1）**：大漠绿洲夕阳新图，超宽双面沙丘滑道与平缓落差，四段式路线（峡谷起跑 → 交错沙丘 → 日落 -X 长廊 → 圣殿终点），适合新手练习贴坡切边与稳定腾空。
-- **`surf_neon_overdrive`（霓虹超速回廊 · Cyber · Tier 2）**：赛博超速新图，V 型霓虹隧道接中央脊线、连续交错 S 弯、沿 +X 高速回廊与双线平行终点坡，考验空中切边节奏。
-- **`surf_frost_spire`（霜峰极速之巅 · Arctic · Tier 3）**：极光冰川新图，高落差冰峰俯冲、沿 +X 极光弧线、双线冰脊择道与 1680u 巨型冰坡飞跃，挑战极限航速。
+- **`surf_lagoon_breeze`（环礁绿洲回环 · Sunset · Tier 1）**：**环形回环**布局，绕中央绿洲逆时针跑完四条边（-Z → -X → +Z → +X），每个角连续左转 90°，四段宽坡缓降，终点平台回到起点旁，适合新手练习转向与节奏。
+- **`surf_neon_overdrive`（霓虹螺旋高塔 · Cyber · Tier 2）**：**下降方形螺旋塔**布局，共 7 段连续左转、两圈逐层收窄（外圈 3000u 见方收至内圈 2000u），每边固定下降 440u，最后从塔心冲入陡坡发射台与终点金库。
+- **`surf_frost_spire`（冰峡分岔速降 · Arctic · Tier 3）**：**分岔再汇合**布局，第二段平台分左右两路——左侧为单条长陡坡（1980u 落差 440u），右侧为带空中换线的阶梯双坡；两路汇合后沿极光弧线左转，再完成 U 形折返与 1600u 巨型冰坡冲刺。
 
 ## 目录结构
 
@@ -60,9 +60,9 @@ npx serve .
 
 ### 2026-12-14 · 新增 3 张 SURF 地图
 
-- 新增 `surf_lagoon_breeze`（绿洲微风滑翔 · Sunset · Tier 1）
-- 新增 `surf_neon_overdrive`（霓虹超速回廊 · Cyber · Tier 2）
-- 新增 `surf_frost_spire`（霜峰极速之巅 · Arctic · Tier 3）
+- 新增 `surf_lagoon_breeze`（环礁绿洲回环 · Sunset · Tier 1，环形回环路线）
+- 新增 `surf_neon_overdrive`（霓虹螺旋高塔 · Cyber · Tier 2，7 段下降方形螺旋）
+- 新增 `surf_frost_spire`（冰峡分岔速降 · Arctic · Tier 3，双线分岔汇合 + U 形折返）
 - 联机 Worker `ALLOWED_MAPS` 同步放行新地图 ID
 - 菜单地图数量与文案更新为 11 张地图（6 张 SURF）
 - 新增本 README 文档
