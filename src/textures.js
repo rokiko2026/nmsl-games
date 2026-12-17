@@ -435,6 +435,34 @@ export function createMaterials() {
       accent: 'rgba(125,211,252,0.48)',
       label: ''
     })).tex, 0.45, 0.25, 0x0c4a6e, 0.12),
+    // Abyssal Leviathan theme: black-teal surf spines, basalt gates and bioluminescent seams.
+    abyssRamp: mkMat(makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
+      base: '#0b202d',
+      sub: '#071823',
+      gridMinor: 'rgba(34,211,238,0.16)',
+      gridMajor: 'rgba(94,234,212,0.48)',
+      border: '#0e7490',
+      accent: 'rgba(103,232,249,0.94)',
+      chevron: 'rgba(251,191,36,0.34)',
+      stripes: 'rgba(45,212,191,0.08)',
+      label: 'ABYSS'
+    })).tex, 0.30, 0.50, 0x0e7490, 0.36),
+    abyssWall: mkMat(makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
+      base: '#132838',
+      sub: '#0e202e',
+      gridMinor: 'rgba(94,234,212,0.08)',
+      gridMajor: 'rgba(103,232,249,0.24)',
+      border: '#04111b',
+      accent: 'rgba(45,212,191,0.42)',
+      label: ''
+    })).tex, 0.52, 0.38, 0x083344, 0.18),
+    abyssGlow: new THREE.MeshStandardMaterial({
+      color: 0x67e8f9,
+      roughness: 0.22,
+      metalness: 0.18,
+      emissive: 0x22d3ee,
+      emissiveIntensity: 1.65
+    }),
     // Classic CS KZ climbable & longjump materials!
     kzBlock: mkMat(makeCanvasTexture((ctx, s) => drawDevGrid(ctx, s, {
       base: '#8a867c',
@@ -705,7 +733,7 @@ export function createTiledBoxGeometry(w, h, d, tileSize = 128) {
   return geo;
 }
 
-// Theme-aware Sky Dome (supports 'classic', 'sunset', 'cyber', 'arctic')
+// Theme-aware Sky Dome (supports 'classic', 'sunset', 'cyber', 'arctic', 'abyss')
 export function createSkyDome(theme = 'classic') {
   const canvas = document.createElement('canvas');
   canvas.width = 2048;
@@ -713,7 +741,16 @@ export function createSkyDome(theme = 'classic') {
   const ctx = canvas.getContext('2d');
 
   const grad = ctx.createLinearGradient(0, 0, 0, 1024);
-  if (theme === 'sunset') {
+  if (theme === 'abyss') {
+    grad.addColorStop(0.00, '#010409');
+    grad.addColorStop(0.20, '#03101c');
+    grad.addColorStop(0.40, '#05283a');
+    grad.addColorStop(0.49, '#0a5264');
+    grad.addColorStop(0.535, '#52d4dc');
+    grad.addColorStop(0.57, '#0d4356');
+    grad.addColorStop(0.76, '#061b2b');
+    grad.addColorStop(1.00, '#01050a');
+  } else if (theme === 'sunset') {
     grad.addColorStop(0.00, '#1d1b3a');
     grad.addColorStop(0.22, '#5c2d52');
     grad.addColorStop(0.42, '#c85a3b');
@@ -781,6 +818,36 @@ export function createSkyDome(theme = 'classic') {
       ctx.stroke();
       ctx.restore();
     }
+  } else if (theme === 'abyss') {
+    // Deep-sea eclipse: cold starfield and a luminous vertical rift at the horizon.
+    for (let i = 0; i < 520; i++) {
+      const sx = (i * 389 + 67) % 2048;
+      const sy = (i * 211 + 17) % 500;
+      const r = (i % 7 === 0) ? 2.3 : 1.2;
+      ctx.fillStyle = i % 5 === 0
+        ? 'rgba(103,232,249,0.86)'
+        : 'rgba(207,250,254,0.66)';
+      ctx.fillRect(sx, sy, r, r);
+    }
+    const eclipse = ctx.createRadialGradient(1024, 505, 20, 1024, 505, 430);
+    eclipse.addColorStop(0.00, 'rgba(207,250,254,0.98)');
+    eclipse.addColorStop(0.10, 'rgba(45,212,191,0.82)');
+    eclipse.addColorStop(0.34, 'rgba(14,116,144,0.42)');
+    eclipse.addColorStop(1.00, 'rgba(8,47,73,0)');
+    ctx.fillStyle = eclipse;
+    ctx.fillRect(0, 0, 2048, 1024);
+    const rift = ctx.createLinearGradient(0, 0, 0, 610);
+    rift.addColorStop(0, 'rgba(103,232,249,0)');
+    rift.addColorStop(0.62, 'rgba(103,232,249,0.24)');
+    rift.addColorStop(1, 'rgba(251,191,36,0.14)');
+    ctx.fillStyle = rift;
+    ctx.beginPath();
+    ctx.moveTo(1000, 0);
+    ctx.lineTo(1048, 0);
+    ctx.lineTo(1110, 560);
+    ctx.lineTo(938, 560);
+    ctx.closePath();
+    ctx.fill();
   } else {
     // Painted sunlit clouds (warm gold for sunset, crisp white for classic)
     const isSunset = theme === 'sunset';
@@ -822,7 +889,9 @@ export function createSkyDome(theme = 'classic') {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
 
-  const geo = new THREE.SphereGeometry(16000, 36, 24);
+  // Follows the camera in main.js; 20,000u stays inside the 24,000u far plane
+  // and keeps the sky visible along the entire 65,000u Leviathan route.
+  const geo = new THREE.SphereGeometry(20000, 36, 24);
   const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, depthWrite: false, fog: false });
   return new THREE.Mesh(geo, mat);
 }

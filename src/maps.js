@@ -450,195 +450,273 @@ function buildSurfGlacial() {
   };
 }
 
-function buildSurfLagoon() {
-  // surf_lagoon_breeze — Desert Oasis Sunset Theme (Tier 1 Wide & Forgiving Beginner Surf)
-  const blocks = [];
+// ==================== ABYSS SURF BUILD HELPERS ====================
+// Ridge height is given directly; baseY = ridge - h. For axis "x" the ramp
+// runs along X and `span` is its cross-section width along Z.
+function surfRun(blocks, rampType, o) {
+  const alongX = o.axis === 'x';
+  const length = o.length ?? 1160;
+  const extra = o.finish ? { finish: true } : {};
+  blocks.push(ramp(
+    o.x, o.ridge - o.h, o.z,
+    alongX ? length : o.span, o.h, alongX ? o.span : length,
+    alongX ? 'x' : 'z', 'both', rampType, extra
+  ));
+}
 
-  // Stage 1: Oasis Rim Start (topY = 560)
-  blocks.push(box(0, 560, 0, 440, 48, 340, 'start', { stage: 1 }));
-  blocks.push(pillar(-236, 512, 0, 32, 240, 340, 'mesaWall'));
-  blocks.push(pillar(236, 512, 0, 32, 240, 340, 'mesaWall'));
-  blocks.push(pillar(0, 512, 186, 504, 240, 32, 'mesaWall'));
+function surfScenery(blocks, x, top, z, w, h, d, type) {
+  blocks.push(box(x, top, z, w, h, d, type, { noCollide: true }));
+}
 
-  // Wide forgiving sunset A-frame ramps
-  blocks.push(ramp(0, 240, -800, 400, 240, 1200, 'z', 'both', 'mesaRamp'));
-  blocks.push(ramp(140, 100, -2080, 420, 240, 1160, 'z', 'both', 'mesaRamp'));
-  // Flanking canyon rock pillars
-  blocks.push(pillar(-480, 80, -900, 150, 640, 220, 'mesaWall'));
-  blocks.push(pillar(560, 40, -1500, 150, 700, 220, 'mesaWall'));
+function surfBackWall(blocks, d, wallType) {
+  const w = d.w ?? 480;
+  const depth = d.d ?? 380;
+  blocks.push(pillar(d.x, d.top, d.z + depth / 2 + 18, w + 56, 150, 28, wallType));
+}
 
-  // Stage 2 Oasis Plateau
-  blocks.push(box(140, 220, -2980, 480, 48, 380, 'stage', { stage: 2, spawnYaw: 0 }));
+// Mega-deck: flat checkpoint platform. Corner posts are opt-in because tall
+// posts on narrow decks can catch surfers on landing.
+function megaDeck(blocks, d, wallType, opts = {}) {
+  const w = d.w ?? 480, depth = d.d ?? 380, kind = d.kind ?? 'stage';
+  const postH = opts.postH ?? 0;
+  const extra = {};
+  if (kind === 'start') extra.stage = 1;
+  else if (kind === 'stage') { extra.stage = d.stage; extra.spawnYaw = d.yaw ?? 0; }
+  else if (kind === 'end') extra.finish = true;
+  blocks.push(box(d.x, d.top, d.z, w, 48, depth, kind, extra));
+  if (kind !== 'end' && opts.posts) {
+    const px = w / 2 + 20, pz = depth / 2 + 20;
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
+      blocks.push(pillar(d.x + sx * px, d.top - 48, d.z + sz * pz, 28, postH + 48, 28, wallType));
+    });
+  }
+}
 
-  // Stage 2: Twin alternating oasis ramps
-  blocks.push(ramp(40, -80, -3800, 400, 240, 1120, 'z', 'both', 'mesaRamp'));
-  blocks.push(ramp(260, -240, -5060, 400, 240, 1160, 'z', 'both', 'mesaRamp'));
-  blocks.push(pillar(-360, -340, -4200, 140, 760, 180, 'mesaWall'));
-  blocks.push(pillar(660, -400, -4900, 140, 800, 180, 'mesaWall'));
+function megaLeg(blocks, wall, rampType, o) {
+  const { from, dx, dz, ramps, deck } = o;
+  const perpX = -dz, perpZ = dx;
+  const axis = dx !== 0 ? 'x' : 'z';
+  const h = o.h ?? 260;
+  const fromHalf = dx !== 0 ? from.w / 2 : from.d / 2;
+  const deckHalf = dx !== 0 ? deck.w / 2 : deck.d / 2;
+  const n = ramps.length;
+  const topRidge = from.top - (o.enterDrop ?? 20);
+  const bottomRidge = deck.top + h - (o.landLift ?? (n >= 2 ? 170 : 120));
+  let s = fromHalf + (o.gapStart ?? 24);
+  let gapAfter = 0;
+  for (let i = 0; i < n; i++) {
+    const rp = ramps[i];
+    if (i > 0) s += gapAfter;
+    const len = rp.length, span = rp.span, rh = rp.h ?? h;
+    const cS = s + len / 2;
+    let ridge = rp.ridge;
+    if (ridge === undefined) {
+      ridge = n === 1 ? bottomRidge : topRidge - (topRidge - bottomRidge) * (i / (n - 1));
+    }
+    surfRun(blocks, rampType, {
+      x: from.x + dx * cS + perpX * (rp.lat ?? 0),
+      z: from.z + dz * cS + perpZ * (rp.lat ?? 0),
+      ridge, h: rh, span, length: len, axis
+    });
+    s += len;
+    gapAfter = rp.gapAfter ?? o.gapRamp ?? 175;
+  }
+  const dS = s + (o.gapDeck ?? 150) + deckHalf;
+  const dObj = {
+    x: from.x + dx * dS + perpX * (deck.lat ?? 0),
+    z: from.z + dz * dS + perpZ * (deck.lat ?? 0),
+    top: deck.top, w: deck.w, d: deck.d,
+    kind: deck.kind ?? 'stage', stage: deck.stage, yaw: deck.yaw, spawnYaw: deck.yaw
+  };
+  megaDeck(blocks, dObj, wall);
+  return dObj;
+}
 
-  // Stage 3 Plateau (turn left toward -X)
-  blocks.push(box(240, -160, -5980, 480, 48, 400, 'stage', { stage: 3, spawnYaw: Math.PI / 2 }));
-  blocks.push(pillar(240, -208, -6206, 480, 220, 32, 'mesaWall'));
+// Straight -Z abyss leg: [deck] --24--> ramp --gapAfter--> ramp ... --150--> [deck]
+function linearLeg(blocks, from, o) {
+  const ramps = o.ramps ?? [];
+  const landLift = o.landLift ?? (ramps.length >= 2 ? 170 : 120);
+  return megaLeg(blocks, 'abyssWall', 'abyssRamp', {
+    from,
+    dx: 0,
+    dz: -1,
+    ramps,
+    deck: o.deck,
+    h: o.h ?? 260,
+    gapStart: o.gapStart ?? 24,
+    gapRamp: o.gapRamp ?? 175,
+    gapDeck: o.gapDeck ?? 150,
+    enterDrop: o.enterDrop ?? 20,
+    landLift
+  });
+}
 
-  // Stage 3: Sunset Oasis Run along -X
-  blocks.push(ramp(-620, -500, -5980, 1140, 240, 400, 'x', 'both', 'mesaRamp'));
-  blocks.push(ramp(-1900, -660, -5780, 1160, 240, 400, 'x', 'both', 'mesaRamp'));
+// Decorative (non-colliding) abyssal gateway framing the start deck.
+function abyssGate(blocks, start, wall, glow, floorTop = start.top - 1800) {
+  const half = (start.w ?? 700) / 2 + 130;
+  const top = start.top + 1280;
+  const base = Math.min(floorTop, start.top - 400);
+  const h = Math.max(400, top - base);
+  const z = start.z + 20;
+  [-half, half].forEach((x) => {
+    surfScenery(blocks, x, top, z, 156, h, 176, wall);
+    surfScenery(blocks, x, top + 104, z, 244, 118, 244, wall);
+    surfScenery(blocks, x, top - 170, z, 46, 260, 192, glow);
+  });
+  surfScenery(blocks, 0, top + 46, z, half * 2 + 260, 96, 156, wall);
+  surfScenery(blocks, 0, top - 10, z, half * 2 - 130, 16, 36, glow);
+}
 
-  // Stage 4 Launch Rim (turn right back toward -Z)
-  blocks.push(box(-2860, -580, -5840, 480, 48, 420, 'stage', { stage: 4, spawnYaw: 0 }));
-  blocks.push(pillar(-3126, -628, -5840, 32, 240, 420, 'mesaWall'));
-
-  // Stage 4: Grand Oasis Finale Mega-Ramp -> Sunset Temple
-  blocks.push(ramp(-2860, -960, -6760, 420, 260, 1300, 'z', 'both', 'mesaRamp'));
-  blocks.push(box(-2860, -940, -7880, 640, 48, 540, 'end'));
-  blocks.push(pillar(-3196, -988, -7880, 32, 300, 540, 'mesaWall'));
-  blocks.push(pillar(-2524, -988, -7880, 32, 300, 540, 'mesaWall'));
-  blocks.push(pillar(-2860, -988, -8166, 704, 300, 32, 'mesaWall'));
-
+function mainBounds(blocks) {
+  const m = blocks.filter((b) => !b.noCollide && (b.shape === 'ramp' || ['start', 'stage', 'end'].includes(b.type)));
   return {
-    id: 'surf_lagoon_breeze',
-    name: 'surf_lagoon_breeze',
-    mode: 'surf',
-    theme: 'sunset',
-    label: '绿洲微风滑翔',
-    tier: 'SURF · Tier 1',
-    desc: '大漠绿洲夕阳新图：超宽双面沙丘滑道与平缓落差，适合新手练习贴坡切边与稳定腾空。',
-    killY: -1500,
-    stages: [
-      { stage: 1, x: 0, y: 562, z: 60, yaw: 0 },
-      { stage: 2, x: 140, y: 222, z: -2940, yaw: 0 },
-      { stage: 3, x: 240, y: -158, z: -5980, yaw: Math.PI / 2 },
-      { stage: 4, x: -2860, y: -578, z: -5780, yaw: 0 }
-    ],
-    blocks
+    minX: Math.min(...m.map((b) => b.minX)), maxX: Math.max(...m.map((b) => b.maxX)),
+    minZ: Math.min(...m.map((b) => b.minZ)), maxZ: Math.max(...m.map((b) => b.maxZ)),
+    main: m
   };
 }
 
-function buildSurfNeonOverdrive() {
-  // surf_neon_overdrive — Cyber Synthwave Night Theme (Tier 2 Fast V-Tunnel & Weave Surf)
+function buildSurfSingularityRun() {
   const blocks = [];
+  const wall = 'abyssWall';
+  const rampType = 'abyssRamp';
+  const glow = 'abyssGlow';
+  const r = (length, span, lat, gapAfter) => ({ length, span, lat, gapAfter });
 
-  // Stage 1: Neon Launch Bay (topY = 760)
-  blocks.push(box(0, 760, 0, 440, 48, 340, 'start', { stage: 1 }));
-  blocks.push(pillar(-236, 712, 0, 32, 240, 340, 'neonWall'));
-  blocks.push(pillar(236, 712, 0, 32, 240, 340, 'neonWall'));
-  blocks.push(pillar(0, 952, -154, 504, 32, 32, 'neonWall'));
+  const start = { x: 0, z: 0, top: 4200, w: 700, d: 460, kind: 'start', yaw: 0 };
+  megaDeck(blocks, start, wall);
+  surfBackWall(blocks, start, wall);
 
-  // Stage 1: High-speed V-tunnel wall ramps
-  blocks.push(ramp(-230, 420, -820, 220, 260, 1240, 'z', 'right', 'neonRamp'));
-  blocks.push(ramp(230, 420, -820, 220, 260, 1240, 'z', 'left', 'neonRamp'));
-  for (let z = -520; z >= -1220; z -= 350) {
-    blocks.push(pillar(-360, 380, z, 28, 460, 28, 'neonWall'));
-    blocks.push(pillar(360, 380, z, 28, 460, 28, 'neonWall'));
-    blocks.push(pillar(0, 800, z, 748, 28, 28, 'neonWall'));
+  const legs = [
+    // ACT I · 校准长坡 — wide enough to learn the line, already fast and offset.
+    { stage: 2, top: 3900, w: 840, ramps: [
+      r(1130, 430, 0, 180), r(1100, 410, -25, 185), r(1060, 390, 25)
+    ] },
+    { stage: 3, top: 3600, w: 820, ramps: [
+      r(1120, 410, 25, 185), r(1080, 392, -35, 190), r(1040, 375, 30)
+    ] },
+    { stage: 4, top: 3290, w: 800, ramps: [
+      r(1100, 396, -30, 190), r(1060, 378, 42, 195), r(1020, 362, -35)
+    ] },
+    { stage: 5, top: 2970, w: 780, ramps: [
+      r(1100, 386, 0, 195), r(1060, 370, 42, 200), r(1020, 356, -50, 205), r(980, 344, 42)
+    ] },
+
+    // ACT II · 深渊节奏 — four-to-six ramp chains demand sustained edge control.
+    { stage: 6, top: 2640, w: 780, ramps: [
+      r(1080, 374, -38, 205), r(1040, 358, 50, 210), r(1000, 344, -42)
+    ] },
+    { stage: 7, top: 2300, w: 760, ramps: [
+      r(1080, 368, 0, 205), r(1040, 352, 50, 210), r(1000, 340, -56, 215), r(960, 330, 48)
+    ] },
+    { stage: 8, top: 1950, w: 760, ramps: [
+      r(1080, 362, 0, 210), r(1040, 346, 52, 215), r(1000, 336, -58, 220), r(960, 326, 62, 225), r(920, 316, -54)
+    ] },
+    { stage: 9, top: 1590, w: 740, ramps: [
+      r(1100, 362, 0, 210), r(1060, 348, 46, 215), r(1020, 338, -56, 220),
+      r(980, 328, 62, 225), r(940, 318, -64, 230), r(900, 308, 56)
+    ] },
+
+    // ACT III · 收缩长廊 — gaps pass 220u while the A-frame spine drops below 350u.
+    { stage: 10, top: 1220, w: 740, ramps: [
+      r(1080, 346, -50, 220), r(1040, 334, 60, 225), r(1000, 322, -64, 230), r(960, 312, 58)
+    ] },
+    { stage: 11, top: 840, w: 720, ramps: [
+      r(1080, 346, 52, 220), r(1040, 334, -62, 225), r(1000, 322, 68, 230), r(960, 310, -62)
+    ] },
+    { stage: 12, top: 450, w: 720, ramps: [
+      r(1080, 342, -56, 220), r(1040, 328, 66, 225), r(1000, 316, -68)
+    ] },
+    { stage: 13, top: 50, w: 700, ramps: [
+      r(1080, 342, 58, 220), r(1040, 328, -66, 225), r(1000, 316, 70, 230), r(960, 306, -62)
+    ] },
+    { stage: 14, top: -360, w: 700, ramps: [
+      r(1080, 338, 0, 220), r(1040, 326, 60, 225), r(1000, 314, -68, 230),
+      r(960, 304, 72, 235), r(920, 296, -64)
+    ] },
+
+    // ACT IV · 终局审判 — two sparse transfer legs and one last narrow spine.
+    { stage: 15, top: -650, w: 680, ramps: [
+      r(1120, 324, 60, 240), r(1080, 310, -68)
+    ] },
+    { stage: 16, top: -950, w: 660, ramps: [
+      r(1140, 316, -62, 245), r(1100, 300, 72)
+    ] }
+  ];
+
+  const stages = [{ stage: 1, x: start.x, y: start.top + 2, z: start.z + 100, yaw: start.yaw }];
+  let prev = start;
+  for (const leg of legs) {
+    prev = linearLeg(blocks, prev, {
+      ramps: leg.ramps,
+      deck: { x: 0, w: leg.w, d: 460, top: leg.top, stage: leg.stage, yaw: 0 }
+    });
+    stages.push({ stage: leg.stage, x: prev.x, y: prev.top + 2, z: prev.z + 90, yaw: 0 });
   }
 
-  // Central spine exit from the tunnel
-  blocks.push(ramp(0, 160, -2140, 380, 240, 1200, 'z', 'both', 'neonRamp'));
+  const end = linearLeg(blocks, prev, {
+    gapDeck: 180,
+    ramps: [r(1360, 294, 58, 250)],
+    deck: { x: 0, w: 920, d: 560, top: -1290, kind: 'end', yaw: 0 }
+  });
 
-  // Stage 2 Neon Deck
-  blocks.push(box(0, 260, -3060, 480, 48, 380, 'stage', { stage: 2, spawnYaw: 0 }));
+  const B = mainBounds(blocks);
+  const routeLen = B.maxZ - B.minZ;
+  const midZ = (B.minZ + B.maxZ) / 2;
+  const floorTop = end.top - 420;
+  abyssGate(blocks, start, wall, glow, floorTop);
+  const routeProgress = (z) => Math.max(0, Math.min(1, (start.z - z) / (start.z - end.z)));
+  const localRouteTop = (z) => start.top + (end.top - start.top) * routeProgress(z);
 
-  // Stage 2: Offset Neon Spine S-Weave
-  blocks.push(ramp(-200, -40, -3900, 360, 240, 1120, 'z', 'both', 'neonRamp'));
-  blocks.push(ramp(220, -240, -5140, 360, 240, 1120, 'z', 'both', 'neonRamp'));
-  blocks.push(ramp(-160, -440, -6380, 360, 240, 1120, 'z', 'both', 'neonRamp'));
+  // A single endless basalt trench makes the -Z direction readable at high speed.
+  surfScenery(blocks, 0, floorTop, midZ, 6400, 120, routeLen + 6800, wall);
+  [-900, 900].forEach((x) => {
+    surfScenery(blocks, x, floorTop + 150, midZ, 72, 220, routeLen + 2600, wall);
+    surfScenery(blocks, x - Math.sign(x) * 58, floorTop + 164, midZ, 24, 16, routeLen + 1800, glow);
+  });
+  surfScenery(blocks, 0, floorTop + 18, midZ, 28, 18, routeLen + 2200, glow);
 
-  // Stage 3 Neon Hub (turn right toward +X)
-  blocks.push(box(-160, -340, -7300, 480, 48, 400, 'stage', { stage: 3, spawnYaw: -Math.PI / 2 }));
+  // Paired sentinel pylons and overhead arch ribs repeat along the entire line.
+  for (let z = B.maxZ - 520; z >= B.minZ - 360; z -= 2180) {
+    const crown = localRouteTop(z) + 720;
+    [-1320, 1320].forEach((x) => {
+      surfScenery(blocks, x, crown, z, 128, crown - floorTop, 128, wall);
+      surfScenery(blocks, x, crown + 112, z, 196, 104, 196, wall);
+      surfScenery(blocks, x, crown - 88, z, 50, 64, 184, glow);
+    });
+  }
+  for (let z = B.maxZ - 900; z >= B.minZ - 620; z -= 3660) {
+    const crown = localRouteTop(z) + 920;
+    [-1480, 1480].forEach((x) => {
+      surfScenery(blocks, x, crown, z, 76, crown - floorTop, 108, wall);
+    });
+    surfScenery(blocks, 0, crown + 42, z, 3036, 76, 112, wall);
+    surfScenery(blocks, 0, crown - 2, z, 2800, 14, 24, glow);
+  }
 
-  // Stage 3: Overdrive Corridor along +X
-  blocks.push(ramp(720, -680, -7300, 1180, 240, 380, 'x', 'both', 'neonRamp'));
-  blocks.push(ramp(2080, -880, -7120, 1180, 240, 380, 'x', 'both', 'neonRamp'));
-
-  // Stage 4 Launch Platform (turn left toward -Z)
-  blocks.push(box(3040, -800, -7180, 480, 48, 420, 'stage', { stage: 4, spawnYaw: 0 }));
-
-  // Stage 4: Twin Parallel Overdrive Ramps + Final Portal
-  blocks.push(ramp(2860, -1160, -8080, 220, 260, 1360, 'z', 'right', 'neonRamp'));
-  blocks.push(ramp(3220, -1160, -8080, 220, 260, 1360, 'z', 'left', 'neonRamp'));
-  blocks.push(box(3040, -1140, -9180, 640, 48, 540, 'end'));
-  blocks.push(pillar(2714, -1188, -9180, 32, 300, 540, 'neonWall'));
-  blocks.push(pillar(3366, -1188, -9180, 32, 300, 540, 'neonWall'));
-  blocks.push(pillar(3040, -900, -8940, 684, 32, 32, 'end'));
-
-  return {
-    id: 'surf_neon_overdrive',
-    name: 'surf_neon_overdrive',
-    mode: 'surf',
-    theme: 'cyber',
-    label: '霓虹超速回廊',
-    tier: 'SURF · Tier 2',
-    desc: '赛博超速新图：V 型霓虹隧道、连续交错脊线 S 弯与双线高速回廊，考验空中切边节奏。',
-    killY: -1800,
-    stages: [
-      { stage: 1, x: 0, y: 762, z: 60, yaw: 0 },
-      { stage: 2, x: 0, y: 262, z: -3020, yaw: 0 },
-      { stage: 3, x: -160, y: -338, z: -7300, yaw: -Math.PI / 2 },
-      { stage: 4, x: 3040, y: -798, z: -7120, yaw: 0 }
-    ],
-    blocks
-  };
-}
-
-function buildSurfFrostSpire() {
-  // surf_frost_spire — Arctic Aurora Crystal Ice Theme (Tier 3 Long Steep Spire Surf)
-  const blocks = [];
-
-  // Stage 1: Spire Summit Start (topY = 1020)
-  blocks.push(box(0, 1020, 0, 440, 48, 340, 'start', { stage: 1 }));
-  blocks.push(pillar(-236, 972, 0, 32, 240, 340, 'iceWall'));
-  blocks.push(pillar(236, 972, 0, 32, 240, 340, 'iceWall'));
-  blocks.push(pillar(0, 972, 186, 504, 240, 32, 'iceWall'));
-
-  // Steep summit plunge ice ramps
-  blocks.push(ramp(0, 560, -900, 420, 300, 1400, 'z', 'both', 'iceRamp'));
-  blocks.push(ramp(240, 260, -2500, 400, 280, 1320, 'z', 'both', 'iceRamp'));
-  blocks.push(pillar(-520, 480, -1000, 160, 700, 180, 'iceWall'));
-  blocks.push(pillar(700, 200, -1700, 160, 760, 180, 'iceWall'));
-
-  // Stage 2 High Glacier Shelf (turn right toward +X)
-  blocks.push(box(240, 360, -3540, 480, 48, 380, 'stage', { stage: 2, spawnYaw: -Math.PI / 2 }));
-
-  // Stage 2: Sweeping Aurora Arc along +X
-  blocks.push(ramp(1200, 0, -3540, 1360, 280, 400, 'x', 'both', 'iceRamp'));
-  blocks.push(ramp(2760, -260, -3320, 1360, 280, 400, 'x', 'both', 'iceRamp'));
-  blocks.push(pillar(1900, -320, -4040, 160, 980, 160, 'iceWall'));
-  blocks.push(pillar(2300, -380, -2700, 160, 980, 160, 'iceWall'));
-
-  // Stage 3 Twin-Track Ice Canyon Deck (turn left toward -Z)
-  blocks.push(box(3740, -180, -3360, 480, 48, 420, 'stage', { stage: 3, spawnYaw: 0 }));
-
-  // Stage 3: Choose Left or Right Twin Ice Ramps -> Central Crossover Mega-Spine
-  blocks.push(ramp(3480, -540, -4300, 260, 240, 1280, 'z', 'both', 'iceRamp'));
-  blocks.push(ramp(4000, -540, -4300, 260, 240, 1280, 'z', 'both', 'iceRamp'));
-  blocks.push(ramp(3740, -780, -5780, 400, 280, 1340, 'z', 'both', 'iceRamp'));
-
-  // Stage 4: Final Summit Plunge Deck
-  blocks.push(box(3740, -700, -6860, 480, 48, 420, 'stage', { stage: 4, spawnYaw: 0 }));
-
-  // Stage 4: Colossal Frost Mega-Ramp -> Open Sky Leap into Finish Sanctuary!
-  blocks.push(ramp(3740, -1180, -7960, 460, 320, 1680, 'z', 'both', 'iceRamp'));
-  blocks.push(box(3740, -1160, -9260, 700, 48, 580, 'end'));
-  blocks.push(pillar(3374, -1208, -9260, 32, 320, 580, 'iceWall'));
-  blocks.push(pillar(4106, -1208, -9260, 32, 320, 580, 'iceWall'));
-  blocks.push(pillar(3740, -1208, -9576, 764, 320, 32, 'iceWall'));
+  // Monolith frames give the start and finale an unmistakable silhouette.
+  [[-1080, start.z + 430], [1080, start.z + 430]].forEach(([x, z]) => {
+    surfScenery(blocks, x, start.top + 1320, z, 230, start.top + 1320 - floorTop, 230, wall);
+    surfScenery(blocks, x, start.top + 1420, z, 330, 130, 330, wall);
+  });
+  [[-1120, end.z - 520], [1120, end.z - 520]].forEach(([x, z]) => {
+    surfScenery(blocks, x, end.top + 1160, z, 210, end.top + 1160 - floorTop, 210, wall);
+    surfScenery(blocks, x, end.top + 1260, z, 312, 124, 312, wall);
+    surfScenery(blocks, x, end.top + 920, z, 42, 520, 176, glow);
+  });
+  surfScenery(blocks, 0, end.top + 1010, end.z - 520, 2050, 74, 120, wall);
+  surfScenery(blocks, 0, end.top + 968, end.z - 520, 1840, 14, 22, glow);
 
   return {
-    id: 'surf_frost_spire',
-    name: 'surf_frost_spire',
+    id: 'surf_leviathan_spiral',
+    name: 'surf_leviathan_spiral',
     mode: 'surf',
-    theme: 'arctic',
-    label: '霜峰极速之巅',
-    tier: 'SURF · Tier 3',
-    desc: '极光冰川新图：高落差冰峰俯冲、双线冰脊择道与 1680u 巨型冰坡飞跃，挑战极限航速。',
-    killY: -1820,
-    stages: [
-      { stage: 1, x: 0, y: 1022, z: 60, yaw: 0 },
-      { stage: 2, x: 240, y: 362, z: -3500, yaw: -Math.PI / 2 },
-      { stage: 3, x: 3740, y: -178, z: -3300, yaw: 0 },
-      { stage: 4, x: 3740, y: -698, z: -6800, yaw: 0 }
-    ],
+    theme: 'abyss',
+    label: '利维坦深渊回廊',
+    tier: 'SURF · Tier 5 · 极限',
+    desc: '超长单向深渊极限回廊：16 阶段递进式横移错位坡隙、黑潮生物荧光巨构与高落差 A 字脊坡。',
+    killY: floorTop - 160,
+    stages,
     blocks
   };
 }
@@ -1003,9 +1081,7 @@ export const MAPS = [
   buildSurfMesa(),
   buildSurfKitsune(),
   buildSurfGlacial(),
-  buildSurfLagoon(),
-  buildSurfNeonOverdrive(),
-  buildSurfFrostSpire(),
+  buildSurfSingularityRun(),
   buildKzPineValley(),
   buildKzOdyssey()
 ];

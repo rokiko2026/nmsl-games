@@ -375,6 +375,7 @@ export class BhopPhysics {
     const wasGrounded = this.grounded;
     let landingImpact = 0;
     let touchedRamp = false;
+    this.rampBlock = null;
 
     for (let s = 0; s < steps; s++) {
       // 1. Axis-separated AABB collisions
@@ -600,6 +601,7 @@ export class BhopPhysics {
           }
         }
         hitAny = true;
+        this.rampBlock = r;
       }
     }
 
