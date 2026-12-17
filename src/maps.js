@@ -450,22 +450,130 @@ function buildSurfGlacial() {
   };
 }
 
-// Shared helper: two A-frame ramps along one side of a loop between two corners.
-// Corners are { x, z, top } and the drop per side is fixed at 480u (240u per ramp).
-function addSurfSide(blocks, from, to, type, span, rampH) {
-  const alongX = to.x !== from.x;
-  const dir = alongX ? Math.sign(to.x - from.x) : Math.sign(to.z - from.z);
-  const sideLen = alongX ? Math.abs(to.x - from.x) : Math.abs(to.z - from.z);
-  const rampLen = (sideLen - 680 - 220) / 2;
-  const ridges = [from.top - 20, from.top - 260];
-  ridges.forEach((maxY, i) => {
-    const mid = 340 + i * (rampLen + 220) + rampLen / 2;
-    const cx = alongX ? from.x + dir * mid : from.x;
-    const cz = alongX ? from.z : from.z + dir * mid;
-    const w = alongX ? rampLen : span;
-    const d = alongX ? span : rampLen;
-    blocks.push(ramp(cx, maxY - rampH, cz, w, rampH, d, alongX ? 'x' : 'z', 'both', type));
+// ==================== ABYSS SURF BUILD HELPERS ====================
+// Ridge height is given directly; baseY = ridge - h. For axis "x" the ramp
+// runs along X and `span` is its cross-section width along Z.
+function surfRun(blocks, rampType, o) {
+  const alongX = o.axis === 'x';
+  const length = o.length ?? 1160;
+  const extra = o.finish ? { finish: true } : {};
+  blocks.push(ramp(
+    o.x, o.ridge - o.h, o.z,
+    alongX ? length : o.span, o.h, alongX ? o.span : length,
+    alongX ? 'x' : 'z', 'both', rampType, extra
+  ));
+}
+
+function surfScenery(blocks, x, top, z, w, h, d, type) {
+  blocks.push(box(x, top, z, w, h, d, type, { noCollide: true }));
+}
+
+function surfBackWall(blocks, d, wallType) {
+  const w = d.w ?? 480;
+  const depth = d.d ?? 380;
+  blocks.push(pillar(d.x, d.top, d.z + depth / 2 + 18, w + 56, 150, 28, wallType));
+}
+
+// Mega-deck: flat checkpoint platform. Corner posts are opt-in because tall
+// posts on narrow decks can catch surfers on landing.
+function megaDeck(blocks, d, wallType, opts = {}) {
+  const w = d.w ?? 480, depth = d.d ?? 380, kind = d.kind ?? 'stage';
+  const postH = opts.postH ?? 0;
+  const extra = {};
+  if (kind === 'start') extra.stage = 1;
+  else if (kind === 'stage') { extra.stage = d.stage; extra.spawnYaw = d.yaw ?? 0; }
+  else if (kind === 'end') extra.finish = true;
+  blocks.push(box(d.x, d.top, d.z, w, 48, depth, kind, extra));
+  if (kind !== 'end' && opts.posts) {
+    const px = w / 2 + 20, pz = depth / 2 + 20;
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
+      blocks.push(pillar(d.x + sx * px, d.top - 48, d.z + sz * pz, 28, postH + 48, 28, wallType));
+    });
+  }
+}
+
+function megaLeg(blocks, wall, rampType, o) {
+  const { from, dx, dz, ramps, deck } = o;
+  const perpX = -dz, perpZ = dx;
+  const axis = dx !== 0 ? 'x' : 'z';
+  const h = o.h ?? 260;
+  const fromHalf = dx !== 0 ? from.w / 2 : from.d / 2;
+  const deckHalf = dx !== 0 ? deck.w / 2 : deck.d / 2;
+  const n = ramps.length;
+  const topRidge = from.top - (o.enterDrop ?? 20);
+  const bottomRidge = deck.top + h - (o.landLift ?? (n >= 2 ? 170 : 120));
+  let s = fromHalf + (o.gapStart ?? 24);
+  let gapAfter = 0;
+  for (let i = 0; i < n; i++) {
+    const rp = ramps[i];
+    if (i > 0) s += gapAfter;
+    const len = rp.length, span = rp.span, rh = rp.h ?? h;
+    const cS = s + len / 2;
+    let ridge = rp.ridge;
+    if (ridge === undefined) {
+      ridge = n === 1 ? bottomRidge : topRidge - (topRidge - bottomRidge) * (i / (n - 1));
+    }
+    surfRun(blocks, rampType, {
+      x: from.x + dx * cS + perpX * (rp.lat ?? 0),
+      z: from.z + dz * cS + perpZ * (rp.lat ?? 0),
+      ridge, h: rh, span, length: len, axis
+    });
+    s += len;
+    gapAfter = rp.gapAfter ?? o.gapRamp ?? 175;
+  }
+  const dS = s + (o.gapDeck ?? 150) + deckHalf;
+  const dObj = {
+    x: from.x + dx * dS + perpX * (deck.lat ?? 0),
+    z: from.z + dz * dS + perpZ * (deck.lat ?? 0),
+    top: deck.top, w: deck.w, d: deck.d,
+    kind: deck.kind ?? 'stage', stage: deck.stage, yaw: deck.yaw, spawnYaw: deck.yaw
+  };
+  megaDeck(blocks, dObj, wall);
+  return dObj;
+}
+
+// Straight -Z abyss leg: [deck] --24--> ramp --gapAfter--> ramp ... --150--> [deck]
+function linearLeg(blocks, from, o) {
+  const ramps = o.ramps ?? [];
+  const landLift = o.landLift ?? (ramps.length >= 2 ? 170 : 120);
+  return megaLeg(blocks, 'abyssWall', 'abyssRamp', {
+    from,
+    dx: 0,
+    dz: -1,
+    ramps,
+    deck: o.deck,
+    h: o.h ?? 260,
+    gapStart: o.gapStart ?? 24,
+    gapRamp: o.gapRamp ?? 175,
+    gapDeck: o.gapDeck ?? 150,
+    enterDrop: o.enterDrop ?? 20,
+    landLift
   });
+}
+
+// Decorative (non-colliding) abyssal gateway framing the start deck.
+function abyssGate(blocks, start, wall, glow, floorTop = start.top - 1800) {
+  const half = (start.w ?? 700) / 2 + 130;
+  const top = start.top + 1280;
+  const base = Math.min(floorTop, start.top - 400);
+  const h = Math.max(400, top - base);
+  const z = start.z + 20;
+  [-half, half].forEach((x) => {
+    surfScenery(blocks, x, top, z, 156, h, 176, wall);
+    surfScenery(blocks, x, top + 104, z, 244, 118, 244, wall);
+    surfScenery(blocks, x, top - 170, z, 46, 260, 192, glow);
+  });
+  surfScenery(blocks, 0, top + 46, z, half * 2 + 260, 96, 156, wall);
+  surfScenery(blocks, 0, top - 10, z, half * 2 - 130, 16, 36, glow);
+}
+
+function mainBounds(blocks) {
+  const m = blocks.filter((b) => !b.noCollide && (b.shape === 'ramp' || ['start', 'stage', 'end'].includes(b.type)));
+  return {
+    minX: Math.min(...m.map((b) => b.minX)), maxX: Math.max(...m.map((b) => b.maxX)),
+    minZ: Math.min(...m.map((b) => b.minZ)), maxZ: Math.max(...m.map((b) => b.maxZ)),
+    main: m
+  };
 }
 
 function buildSurfSingularityRun() {
@@ -478,7 +586,6 @@ function buildSurfSingularityRun() {
   const start = { x: 0, z: 0, top: 4200, w: 700, d: 460, kind: 'start', yaw: 0 };
   megaDeck(blocks, start, wall);
   surfBackWall(blocks, start, wall);
-  abyssGate(blocks, start, wall, glow);
 
   const legs = [
     // ACT I · 校准长坡 — wide enough to learn the line, already fast and offset.
@@ -557,6 +664,7 @@ function buildSurfSingularityRun() {
   const routeLen = B.maxZ - B.minZ;
   const midZ = (B.minZ + B.maxZ) / 2;
   const floorTop = end.top - 420;
+  abyssGate(blocks, start, wall, glow, floorTop);
   const routeProgress = (z) => Math.max(0, Math.min(1, (start.z - z) / (start.z - end.z)));
   const localRouteTop = (z) => start.top + (end.top - start.top) * routeProgress(z);
 
@@ -600,13 +708,13 @@ function buildSurfSingularityRun() {
   surfScenery(blocks, 0, end.top + 968, end.z - 520, 1840, 14, 22, glow);
 
   return {
-    id: 'surf_singularity_run',
-    name: 'surf_singularity_run',
+    id: 'surf_leviathan_spiral',
+    name: 'surf_leviathan_spiral',
     mode: 'surf',
     theme: 'abyss',
-    label: '奇点直线 · 十六重极限',
+    label: '利维坦深渊回廊',
     tier: 'SURF · Tier 5 · 极限',
-    desc: '超长单向直线极限图：16 个编号阶段、15 个检查点、55 根坡。全程沿 -Z 直落约 73,000u，不转弯、不回环；坡宽从 430u 收窄到 294u、坡隙扩大到 250u，含 6 连坡耐力段、9 段连续窄坡、末段双连坡与最终单坡审判。',
+    desc: '超长单向深渊极限回廊：16 阶段递进式横移错位坡隙、黑潮生物荧光巨构与高落差 A 字脊坡。',
     killY: floorTop - 160,
     stages,
     blocks
@@ -973,9 +1081,7 @@ export const MAPS = [
   buildSurfMesa(),
   buildSurfKitsune(),
   buildSurfGlacial(),
-  buildSurfLagoon(),
-  buildSurfNeonOverdrive(),
-  buildSurfFrostSpire(),
+  buildSurfSingularityRun(),
   buildKzPineValley(),
   buildKzOdyssey()
 ];

@@ -2,7 +2,10 @@ import * as THREE from '../vendor/three.module.min.js';
 
 export const GHOST_HZ = 20;
 const GHOST_DT = 1 / GHOST_HZ;
-const MAX_FRAMES = 3600; // Up to 3 minutes at 20Hz
+const MAX_RECORD_SECONDS = 3600;
+const MAX_RECORD_FRAMES = GHOST_HZ * MAX_RECORD_SECONDS + 2;
+const MAX_REPLAY_FRAMES = 3000;
+export const GHOST_MAX_REPLAY_CHARS = 114000;
 const TRAIL_POINTS = 28;
 
 function formatGhostTime(sec) {
@@ -18,6 +21,62 @@ function shortestAngleDiff(from, to) {
   if (d > Math.PI) d -= Math.PI * 2;
   if (d < -Math.PI) d += Math.PI * 2;
   return d;
+}
+
+function resampleGhostFrames(rawFrames, rawCount, targetCount) {
+  if (targetCount === rawCount) return rawFrames.slice(0, rawCount * 6);
+  const out = new Array(targetCount * 6);
+  const last = rawCount - 1;
+  for (let j = 0; j < targetCount; j++) {
+    const src = targetCount > 1 ? (j * last) / (targetCount - 1) : 0;
+    const i0 = Math.min(last, Math.floor(src));
+    const i1 = Math.min(last, i0 + 1);
+    const t = Math.max(0, Math.min(1, src - i0));
+    const b0 = i0 * 6;
+    const b1 = i1 * 6;
+    const o = j * 6;
+    const yaw0 = rawFrames[b0 + 3];
+    const yaw1 = rawFrames[b1 + 3];
+    out[o] = Math.round((rawFrames[b0] + (rawFrames[b1] - rawFrames[b0]) * t) * 10) / 10;
+    out[o + 1] = Math.round((rawFrames[b0 + 1] + (rawFrames[b1 + 1] - rawFrames[b0 + 1]) * t) * 10) / 10;
+    out[o + 2] = Math.round((rawFrames[b0 + 2] + (rawFrames[b1 + 2] - rawFrames[b0 + 2]) * t) * 10) / 10;
+    out[o + 3] = Math.round((yaw0 + shortestAngleDiff(yaw0, yaw1) * t) * 100) / 100;
+    out[o + 4] = Math.round(rawFrames[b0 + 4] + (rawFrames[b1 + 4] - rawFrames[b0 + 4]) * t);
+    out[o + 5] = (rawFrames[b0 + 5] + (rawFrames[b1 + 5] - rawFrames[b0 + 5]) * t) >= 0.5 ? 1 : 0;
+  }
+  return out;
+}
+
+// Long maps can easily outlast the old 3-minute replay cap. Resample the full run
+// to a safe frame count while preserving replay duration, then verify the JSON size
+// stays below the Cloudflare Worker / Durable Object value limits.
+export function compactGhostReplay(rawFrames, sourceHz = GHOST_HZ, duration = 0, opts = {}) {
+  if (!Array.isArray(rawFrames)) return { hz: GHOST_HZ, frames: [] };
+  const rawCount = Math.floor(rawFrames.length / 6);
+  const ready = rawFrames.slice(0, rawCount * 6);
+  if (rawCount < 2) return { hz: sourceHz, frames: ready };
+
+  const safeSourceHz = Number(sourceHz) > 0 ? Number(sourceHz) : GHOST_HZ;
+  const maxFrames = Math.max(12, Math.min(4000, Math.round(opts.maxFrames || MAX_REPLAY_FRAMES)));
+  const maxChars = Math.max(2048, Math.round(opts.maxChars || GHOST_MAX_REPLAY_CHARS));
+  const rawDuration = (rawCount - 1) / safeSourceHz;
+  const replayDuration = Number(duration) > 0 ? Number(duration) : rawDuration;
+
+  let targetCount = Math.min(rawCount, maxFrames);
+  while (true) {
+    const frames = resampleGhostFrames(ready, rawCount, targetCount);
+    const chars = JSON.stringify(frames).length;
+    if (chars <= maxChars || targetCount <= 12) {
+      const hz = targetCount === rawCount
+        ? safeSourceHz
+        : (targetCount - 1) / Math.max(0.01, replayDuration);
+      return {
+        hz: Math.max(0.1, Math.min(30, Math.round(hz * 1000) / 1000)),
+        frames
+      };
+    }
+    targetCount = Math.max(12, Math.floor(targetCount * 0.9));
+  }
 }
 
 function makeGhostTagTexture(title, sub) {
@@ -77,7 +136,7 @@ export class GhostRecorder {
   }
 
   pushFrame(st) {
-    if (this.frames.length >= MAX_FRAMES * 6) return;
+    if (this.frames.length >= MAX_RECORD_FRAMES * 6) return;
     this.frames.push(
       Math.round(st.x * 10) / 10,
       Math.round(st.y * 10) / 10,

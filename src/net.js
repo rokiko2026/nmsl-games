@@ -168,6 +168,7 @@ export class MultiplayerClient {
     this.avatars = new Map(); // id -> avatar
     this.reconnectTimer = null;
     this.reconnectDelay = 2000;
+    this.mapUnsupported = false;
     this.sendAccum = 0;
     this.pingAccum = 0;
   }
@@ -201,6 +202,7 @@ export class MultiplayerClient {
     this.connected = false;
     this.myId = null;
     this.pingMs = null;
+    this.mapUnsupported = false;
     this.clearAvatars();
   }
 
@@ -208,6 +210,7 @@ export class MultiplayerClient {
     this.mapId = mapId;
     this.nick = nick || 'Player';
     this.disconnect();
+    this.mapUnsupported = false;
 
     if (!MP_BASE_URL) {
       this.online = 1;
@@ -247,12 +250,42 @@ export class MultiplayerClient {
       this.clearAvatars();
       this.online = 1;
       if (this.cb.onStatus) this.cb.onStatus({ connected: false, online: 1, pingMs: null });
-      this.scheduleReconnect();
+
+      // A pre-upgrade 400 ("Unknown map") has no WebSocket close status, so probe
+      // /info to distinguish an outdated Worker from a normal network drop.
+      const failedMapId = this.mapId;
+      this.probeMapSupport(failedMapId).then((supported) => {
+        if (this.mapId !== failedMapId || this.ws || this.mapUnsupported) return;
+        if (supported === false) {
+          this.mapUnsupported = true;
+          if (this.cb.onStatus) {
+            this.cb.onStatus({ connected: false, online: 1, pingMs: null, mapUnsupported: true });
+          }
+          if (this.cb.onWarn) {
+            this.cb.onWarn('当前联机服务未更新这张地图（Unknown map），已切换为单机模式。');
+          }
+          return;
+        }
+        this.scheduleReconnect();
+      });
     };
 
     ws.onerror = () => {
       // onclose will handle cleanup and reconnect
     };
+  }
+
+  async probeMapSupport(mapId) {
+    const base = this.getHttpBase();
+    if (!base || !mapId) return null;
+    try {
+      const res = await fetch(`${base}/info?map=${encodeURIComponent(mapId)}`, { cache: 'no-store' });
+      if (res.status === 400) {
+        const text = await res.text().catch(() => '');
+        if (/unknown map/i.test(text)) return false;
+      }
+    } catch {}
+    return null;
   }
 
   scheduleReconnect() {

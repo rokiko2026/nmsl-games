@@ -1,18 +1,25 @@
 import { DurableObject } from 'cloudflare:workers';
 
-const ALLOWED_MAPS = new Set([
-  'bhop_dev_eazy',
-  'bhop_orange_towers',
-  'bhop_skyway_pro',
-  'surf_mesa_sunset',
-  'surf_kitsune_neon',
-  'surf_glacial_zen',
-  'surf_lagoon_breeze',
-  'surf_neon_overdrive',
-  'surf_frost_spire',
-  'kz_pine_valley',
-  'kz_monolith_odyssey'
-]);
+// Keep this table in sync with MAPS in src/maps.js. It also defines each room's
+// initial player snapshot so remote avatars appear on the real start deck even
+// before the first 20Hz position packet arrives.
+const MAP_SPAWNS = {
+  bhop_dev_eazy: { x: 0, y: 2, z: 60, yaw: 0 },
+  bhop_orange_towers: { x: 0, y: 2, z: 50, yaw: 0 },
+  bhop_skyway_pro: { x: 0, y: 2, z: 60, yaw: 0 },
+  surf_mesa_sunset: { x: 0, y: 622, z: 60, yaw: 0 },
+  surf_kitsune_neon: { x: 0, y: 722, z: 60, yaw: 0 },
+  surf_glacial_zen: { x: 0, y: 982, z: 60, yaw: 0 },
+  surf_leviathan_spiral: { x: 0, y: 4202, z: 100, yaw: 0 },
+  kz_pine_valley: { x: 0, y: 2, z: 50, yaw: 0 },
+  kz_monolith_odyssey: { x: 0, y: 2, z: 60, yaw: 0 }
+};
+const DEFAULT_SPAWN = { x: 0, y: 2, z: 60, yaw: 0 };
+const ALLOWED_MAPS = new Set(Object.keys(MAP_SPAWNS));
+const GHOST_DEFAULT_HZ = 20;
+const GHOST_MAX_CHARS = 120000;
+const GHOST_MAX_SECONDS = 3600;
+const GHOST_MAX_FRAMES = 24000;
 const PALETTE = [
   '#38bdf8', '#fb923c', '#34d399', '#f472b6',
   '#a78bfa', '#fbbf24', '#2dd4bf', '#f87171'
@@ -25,6 +32,11 @@ function cleanNick(raw) {
 
 function cleanChat(raw) {
   return String(raw || '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 120);
+}
+
+function defaultPlayerState(mapId) {
+  const spawn = MAP_SPAWNS[mapId] || DEFAULT_SPAWN;
+  return { ...spawn, speed: 0, crouching: false, stage: 1 };
 }
 
 function corsHeaders() {
@@ -116,7 +128,7 @@ export class BhopRoom extends DurableObject {
       }
       if (request.method === 'POST') {
         const rawText = await request.text();
-        if (rawText.length > 120000) {
+        if (rawText.length > GHOST_MAX_CHARS) {
           return Response.json({ ok: false, error: 'Replay too large' }, { status: 413, headers: corsHeaders() });
         }
         let data;
@@ -124,9 +136,12 @@ export class BhopRoom extends DurableObject {
           return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400, headers: corsHeaders() });
         }
         const time = Number(data.time);
-        const hz = Math.max(10, Math.min(30, Math.round(Number(data.hz) || 20)));
+        const rawHz = Number(data.hz);
+        const hz = Number.isFinite(rawHz) && rawHz > 0
+          ? Math.max(0.1, Math.min(30, Math.round(rawHz * 1000) / 1000))
+          : GHOST_DEFAULT_HZ;
         const frames = Array.isArray(data.frames) ? data.frames : null;
-        if (!Number.isFinite(time) || time < 3 || time > 600 || !frames || frames.length < 12 || frames.length > 24000 || frames.length % 6 !== 0) {
+        if (!Number.isFinite(time) || time < 3 || time > GHOST_MAX_SECONDS || !frames || frames.length < 12 || frames.length > GHOST_MAX_FRAMES || frames.length % 6 !== 0) {
           return Response.json({ ok: false, error: 'Invalid replay payload' }, { status: 400, headers: corsHeaders() });
         }
         // Sanitize numbers
@@ -185,7 +200,7 @@ export class BhopRoom extends DurableObject {
       if (ws === server) continue;
       const meta = ws.deserializeAttachment();
       if (!meta) continue;
-      const st = this.states.get(meta.id) || { x: 0, y: 2, z: 60, yaw: 0, speed: 0, crouching: false, stage: 1 };
+      const st = this.states.get(meta.id) || defaultPlayerState(meta.mapId || mapId);
       players.push({ id: meta.id, nick: meta.nick, color: meta.color, ...st });
     }
 
@@ -204,13 +219,15 @@ export class BhopRoom extends DurableObject {
       leaderboard
     }));
 
-    // Announce join to everyone else in the same map room
+    // Announce join to everyone else in the same map room, including the map's
+    // correct initial spawn so the avatar does not briefly appear below the map.
     this.broadcast({
       type: 'join',
       id,
       nick,
       color,
-      online: this.getSockets().length
+      online: this.getSockets().length,
+      ...defaultPlayerState(mapId)
     }, server);
 
     return new Response(null, { status: 101, webSocket: client });

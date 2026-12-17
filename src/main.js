@@ -1,11 +1,11 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { createMaterials, createTiledBoxGeometry, createSurfRampGeometry, createLadderMesh, createSkyDome, createSkyEnvironment } from './textures.js?v=14';
+import { createMaterials, createTiledBoxGeometry, createSurfRampGeometry, createLadderMesh, createSkyDome, createSkyEnvironment } from './textures.js?v=15';
 import { BhopPhysics, TICK_DT } from './physics.js?v=15';
-import { MAPS } from './maps.js?v=15';
+import { MAPS } from './maps.js?v=16';
 import { sfx } from './audio.js?v=8';
 import { createKnifeViewmodel, KNIFE_SKINS } from './viewmodel.js?v=8';
-import { MultiplayerClient } from './net.js?v=7';
-import { GhostRecorder, GhostPlayer, GHOST_HZ } from './ghost.js?v=7';
+import { MultiplayerClient } from './net.js?v=8';
+import { GhostRecorder, GhostPlayer, GHOST_HZ, compactGhostReplay } from './ghost.js?v=8';
 import { UltraPostFX } from './postfx.js?v=10';
 import { createWorldAtmosphere } from './worldfx.js?v=11';
 
@@ -246,6 +246,12 @@ const THEME_LIGHTING = {
     hemiSky: 0x99f6e4, hemiGround: 0x3b5978, hemiInt: 0.92,
     sunCol: 0xe6f7ff, sunInt: 1.48,
     fillCol: 0x7dd3fc, fillInt: 0.55
+  },
+  abyss: {
+    bg: 0x03101c, fog: 0x061b2b, fogDensity: 0.00008,
+    hemiSky: 0x5eead4, hemiGround: 0x04111b, hemiInt: 0.72,
+    sunCol: 0x67e8f9, sunInt: 1.15,
+    fillCol: 0x0e7490, fillInt: 0.58
   }
 };
 
@@ -526,7 +532,7 @@ function renderLeaderboard(board) {
 
 // Multiplayer WebSocket client
 const mp = new MultiplayerClient(scene, {
-  onStatus({ connected, online, pingMs, unconfigured }) {
+  onStatus({ connected, online, pingMs, unconfigured, mapUnsupported }) {
     if (connected) {
       const pingStr = pingMs ? ` · ${pingMs}ms` : '';
       const txt = `● 在线 ${online} 人${pingStr}`;
@@ -535,7 +541,11 @@ const mp = new MultiplayerClient(scene, {
       menuNetStatus.textContent = txt;
       menuNetStatus.style.color = '#34d399';
     } else {
-      const txt = unconfigured ? '○ 单机模式' : '○ 重连中（单机可玩）';
+      const txt = unconfigured
+        ? '○ 单机模式'
+        : mapUnsupported
+          ? '○ 该地图暂未开放联机'
+          : '○ 重连中（单机可玩）';
       hudNetPill.textContent = txt;
       hudNetPill.className = 'pill offline';
       menuNetStatus.textContent = txt;
@@ -563,7 +573,9 @@ const mp = new MultiplayerClient(scene, {
   },
   onWrGhostUpdated(msg) {
     if (currentMap) {
-      loadGhostForMap(currentMap.id, false).then(() => {
+      const mapId = currentMap.id;
+      loadGhostForMap(mapId, false).then((applied) => {
+        if (!applied || !currentMap || currentMap.id !== mapId) return;
         addChat(`[幽灵] 全服第一回放已更新：${msg.nick} (${formatTime(msg.time)})`, 'pb');
       });
     }
@@ -575,24 +587,25 @@ async function loadGhostForMap(mapId, announce = false) {
   wrGhostStatus.textContent = '幽灵加载中...';
   const serverGhost = await mp.fetchWrGhost(mapId);
   // Guard against rapid map switch
-  if (!currentMap || currentMap.id !== mapId) return;
+  if (!currentMap || currentMap.id !== mapId) return false;
 
   if (serverGhost && ghostPlayer.load(serverGhost, 'WR')) {
     wrGhostStatus.textContent = `★ WR 回放：${serverGhost.nick} (${formatTime(serverGhost.time)})`;
     if (announce) {
       addChat(`[幽灵] 已加载全服第一回放：${serverGhost.nick} (${formatTime(serverGhost.time)})，按 G 可开关。`, 'info');
     }
-    return;
+    return true;
   }
 
   const localPbGhost = loadJSON('pb_ghost_' + mapId, null);
   if (localPbGhost && ghostPlayer.load(localPbGhost, 'PB')) {
     wrGhostStatus.textContent = `★ 本地 PB 回放：${formatTime(localPbGhost.time)}`;
-    return;
+    return true;
   }
 
   ghostPlayer.clear();
   wrGhostStatus.textContent = '暂无回放（通关即录制）';
+  return true;
 }
 
 function showBanner(text, color = '#fbbf24', duration = 1.6) {
@@ -625,14 +638,26 @@ function spawnAt(stageNum, resetTimer = false) {
 }
 
 function loadMap(index, announce = true) {
-  settings.mapIndex = index;
+  let safeIndex = Number(index);
+  if (!Number.isInteger(safeIndex)) safeIndex = Number(settings.mapIndex) || 0;
+  safeIndex = Math.max(0, Math.min(MAPS.length - 1, safeIndex));
+  settings.mapIndex = safeIndex;
   persistSettings();
-  currentMap = MAPS[index];
+  currentMap = MAPS[safeIndex];
 
   if (mapGroup) {
     scene.remove(mapGroup);
+    const sharedMaterials = new Set(Object.values(materials));
+    const disposedMaterials = new Set();
     mapGroup.traverse((obj) => {
       if (obj.geometry) obj.geometry.dispose();
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      mats.forEach((mat) => {
+        if (mat && !sharedMaterials.has(mat) && !disposedMaterials.has(mat)) {
+          mat.dispose();
+          disposedMaterials.add(mat);
+        }
+      });
     });
   }
 
@@ -680,6 +705,7 @@ function loadMap(index, announce = true) {
       });
       const frame = new THREE.Mesh(beamGeo, beamMat);
       frame.position.set(b.cx, b.topY + 6, b.cz);
+      frame.userData.baseY = b.topY + 6;
       mapGroup.add(frame);
       zoneBeacons.push(frame);
 
@@ -794,8 +820,6 @@ function syncMenuControls() {
   muteToggle.checked = !settings.muted;
   aaSelect.value = String(settings.airAccel);
   nickInput.value = settings.nick;
-  applyGraphicsQuality();
-  applyTouchMode();
   updateHudStatic();
 }
 
@@ -1496,6 +1520,7 @@ document.addEventListener('keydown', (e) => {
   }
 
   const code = e.code;
+  if (e.repeat) return;
 
   // Open chat with T or Enter when playing
   if ((code === 'KeyT' || code === 'Enter') && pointerLocked) {
@@ -1689,18 +1714,21 @@ function checkZones() {
     sfx.startRun();
   }
 
-  // Check grounded special zones (Stage & End)
+  // Check grounded special zones (Stage & End). Surf ramps are airborne by
+  // design, so their contact block lives on physics.rampBlock instead.
   const gb = physics.groundBlock;
-  if (!gb) return;
+  const triggerBlock = gb || (physics.onRamp ? physics.rampBlock : null);
+  if (!triggerBlock) return;
 
-  if (gb.type === 'stage' && gb.stage && gb.stage > currentStage) {
-    currentStage = gb.stage;
+  // SURF checkpoints can live directly on ramp ridges; stage 1 is the start deck.
+  if (triggerBlock.stage && triggerBlock.stage > currentStage) {
+    currentStage = triggerBlock.stage;
     updateHudStatic();
     sfx.stage();
     showBanner(`STAGE ${currentStage} / ${currentMap.stages.length}`, '#38bdf8', 1.1);
   }
 
-  if (gb.type === 'end' && runState === 'running') {
+  if ((triggerBlock.type === 'end' || triggerBlock.finish) && runState === 'running') {
     runState = 'finished';
     const prev = records[currentMap.id] || { bestTime: null, bestMaxSpeed: 0, clears: 0 };
     const isPB = !prev.bestTime || runTime < prev.bestTime;
@@ -1713,7 +1741,7 @@ function checkZones() {
     renderMapCards();
 
     sfx.finish(isPB);
-    const recordedFrames = ghostRecorder.finish({
+    const rawGhostFrames = ghostRecorder.finish({
       x: physics.x,
       y: physics.y,
       z: physics.z,
@@ -1721,16 +1749,18 @@ function checkZones() {
       speed: physics.getHorizSpeed(),
       crouching: physics.crouching
     });
+    const ghostReplay = compactGhostReplay(rawGhostFrames, GHOST_HZ, runTime);
     const ghostPayload = {
       nick: settings.nick,
       time: runTime,
       maxSpeed: Math.round(physics.maxSpeed),
       jumps: physics.jumps,
       sync: physics.getSyncPercent(),
-      hz: GHOST_HZ,
-      frames: recordedFrames
+      hz: ghostReplay.hz,
+      frames: ghostReplay.frames
     };
-    if (isPB && recordedFrames.length >= 12) {
+    const ghostFrames = ghostPayload.frames;
+    if (isPB && ghostFrames.length >= 12) {
       saveJSON('pb_ghost_' + currentMap.id, ghostPayload);
       if (!ghostPlayer.data || ghostPlayer.data.source === 'PB') {
         ghostPlayer.load(ghostPayload, 'PB');
@@ -1738,7 +1768,7 @@ function checkZones() {
       }
     }
     mp.sendFinish(runTime, physics.maxSpeed, physics.jumps, physics.getSyncPercent());
-    if (recordedFrames.length >= 12) {
+    if (ghostFrames.length >= 12) {
       const mapIdAtFinish = currentMap.id;
       mp.uploadWrGhost(mapIdAtFinish, ghostPayload).then((res) => {
         if (res && res.saved && currentMap.id === mapIdAtFinish) {
@@ -1855,7 +1885,7 @@ function tickFrame(now) {
   // Update visual timers (beacon bob, warn flash, center banner)
   const tSec = now * 0.001;
   zoneBeacons.forEach((b, i) => {
-    b.position.y += Math.sin(tSec * 2.5 + i) * 0.06;
+    b.position.y = b.userData.baseY + Math.sin(tSec * 2.5 + i) * 0.06;
   });
 
   for (let i = flashPads.length - 1; i >= 0; i--) {
@@ -1878,6 +1908,8 @@ function tickFrame(now) {
   const rz = physics.prevZ + (physics.z - physics.prevZ) * alpha;
 
   camera.position.set(rx, ry + physics.eyeOffset, rz);
+  // Keep the sky dome centered on the camera so the 65,000u route never leaves it.
+  if (skyDomeMesh) skyDomeMesh.position.copy(camera.position);
   camera.rotation.order = 'YXZ';
   camera.rotation.y = physics.yaw;
   camera.rotation.x = physics.pitch;
@@ -1939,6 +1971,8 @@ function tickFrame(now) {
 }
 
 // Init
+applyGraphicsQuality();
+applyTouchMode();
 syncMenuControls();
 loadMap(settings.mapIndex || 0, false);
 addChat('[系统] 欢迎来到 nmsl.kz.ci CS 经典 BHOP（已支持多人同图偶遇与实时聊天）。', 'info');
