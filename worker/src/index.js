@@ -1,8 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 
-// Keep this table in sync with MAPS in src/maps.js. It also defines each room's
-// initial player snapshot so remote avatars appear on the real start deck even
-// before the first 20Hz position packet arrives.
+// Fallback initial spawns for known maps; any future map matching MAP_ID_RE
+// is accepted automatically and can pass its start coordinates via sx/sy/sz/syaw.
 const MAP_SPAWNS = {
   bhop_dev_eazy: { x: 0, y: 2, z: 60, yaw: 0 },
   bhop_orange_towers: { x: 0, y: 2, z: 50, yaw: 0 },
@@ -15,7 +14,7 @@ const MAP_SPAWNS = {
   kz_monolith_odyssey: { x: 0, y: 2, z: 60, yaw: 0 }
 };
 const DEFAULT_SPAWN = { x: 0, y: 2, z: 60, yaw: 0 };
-const ALLOWED_MAPS = new Set(Object.keys(MAP_SPAWNS));
+const MAP_ID_RE = /^[a-z0-9][a-z0-9_-]{2,47}$/;
 const GHOST_DEFAULT_HZ = 20;
 const GHOST_MAX_CHARS = 120000;
 const GHOST_MAX_SECONDS = 3600;
@@ -34,9 +33,22 @@ function cleanChat(raw) {
   return String(raw || '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 120);
 }
 
-function defaultPlayerState(mapId) {
-  const spawn = MAP_SPAWNS[mapId] || DEFAULT_SPAWN;
-  return { ...spawn, speed: 0, crouching: false, stage: 1 };
+function parseCoord(raw, fallback, limit = 250000) {
+  if (raw === null || raw === '') return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(-limit, Math.min(limit, Math.round(n * 10) / 10));
+}
+
+function defaultPlayerState(mapId, url = null) {
+  const base = MAP_SPAWNS[mapId] || DEFAULT_SPAWN;
+  const x = url ? parseCoord(url.searchParams.get('sx'), base.x) : base.x;
+  const y = url ? parseCoord(url.searchParams.get('sy'), base.y) : base.y;
+  const z = url ? parseCoord(url.searchParams.get('sz'), base.z) : base.z;
+  const rawYaw = url ? url.searchParams.get('syaw') : null;
+  const yawNum = rawYaw !== null && rawYaw !== '' ? Number(rawYaw) : base.yaw;
+  const yaw = Number.isFinite(yawNum) ? Math.round(yawNum * 1000) / 1000 : base.yaw;
+  return { x, y, z, yaw, speed: 0, crouching: false, stage: 1 };
 }
 
 function corsHeaders() {
@@ -190,9 +202,17 @@ export class BhopRoom extends DurableObject {
     const mapId = url.searchParams.get('map') || 'bhop_dev_eazy';
     const nick = cleanNick(url.searchParams.get('nick') || `BHopper_${id.slice(0, 4)}`);
     const color = PALETTE[Math.floor(Math.random() * PALETTE.length)];
+    const initState = defaultPlayerState(mapId, url);
 
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ id, nick, color, mapId });
+    server.serializeAttachment({
+      id,
+      nick,
+      color,
+      mapId,
+      spawn: { x: initState.x, y: initState.y, z: initState.z, yaw: initState.yaw }
+    });
+    this.states.set(id, initState);
 
     // Collect current players in this room
     const players = [];
@@ -200,7 +220,10 @@ export class BhopRoom extends DurableObject {
       if (ws === server) continue;
       const meta = ws.deserializeAttachment();
       if (!meta) continue;
-      const st = this.states.get(meta.id) || defaultPlayerState(meta.mapId || mapId);
+      const fallback = meta.spawn
+        ? { ...meta.spawn, speed: 0, crouching: false, stage: 1 }
+        : defaultPlayerState(meta.mapId || mapId);
+      const st = this.states.get(meta.id) || fallback;
       players.push({ id: meta.id, nick: meta.nick, color: meta.color, ...st });
     }
 
@@ -220,14 +243,14 @@ export class BhopRoom extends DurableObject {
     }));
 
     // Announce join to everyone else in the same map room, including the map's
-    // correct initial spawn so the avatar does not briefly appear below the map.
+    // initial spawn so remote avatars appear directly on the start deck.
     this.broadcast({
       type: 'join',
       id,
       nick,
       color,
       online: this.getSockets().length,
-      ...defaultPlayerState(mapId)
+      ...initState
     }, server);
 
     return new Response(null, { status: 101, webSocket: client });
@@ -381,9 +404,9 @@ export default {
     }
 
     if (path === '/ws' || path === '/info' || path === '/ghost') {
-      const mapId = url.searchParams.get('map') || 'bhop_dev_eazy';
-      if (!ALLOWED_MAPS.has(mapId)) {
-        return new Response('Unknown map', { status: 400, headers: corsHeaders() });
+      const mapId = (url.searchParams.get('map') || 'bhop_dev_eazy').trim().toLowerCase();
+      if (!MAP_ID_RE.test(mapId)) {
+        return new Response('Invalid map id', { status: 400, headers: corsHeaders() });
       }
       const roomId = env.BHOP_ROOM.idFromName(`room:${mapId}`);
       const stub = env.BHOP_ROOM.get(roomId);

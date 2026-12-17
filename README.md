@@ -55,7 +55,7 @@ npx serve .
 
 ## 联机服务
 
-`worker/` 为 Cloudflare Worker 服务，提供同图房间 WebSocket、聊天与 WR 幽灵存储。新增地图后需同步更新 `worker/src/index.js` 中的 `MAP_SPAWNS`（地图 ID 与出生点表）；Worker 会据此生成联机房间白名单与默认玩家快照。
+`worker/` 为 Cloudflare Worker 服务，提供同图房间 WebSocket、聊天与 WR 幽灵存储。Worker 会自动放行所有合法格式的地图 ID（`/^[a-z0-9][a-z0-9_-]{2,47}$/`），并直接接收前端传入的起点出生坐标（`sx/sy/sz/syaw`），因此后续 PR 仅需在 `src/maps.js` 新增地图即可直接支持联机，无需手动重新部署 Worker。
 
 ## 更新日志
 

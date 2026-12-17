@@ -206,9 +206,10 @@ export class MultiplayerClient {
     this.clearAvatars();
   }
 
-  connect(mapId, nick) {
+  connect(mapId, nick, spawn = null) {
     this.mapId = mapId;
     this.nick = nick || 'Player';
+    this.spawn = spawn || null;
     this.disconnect();
     this.mapUnsupported = false;
 
@@ -218,7 +219,14 @@ export class MultiplayerClient {
       return;
     }
 
-    const wsUrl = `${MP_BASE_URL}/ws?map=${encodeURIComponent(mapId)}&nick=${encodeURIComponent(this.nick)}`;
+    const qs = new URLSearchParams({ map: mapId, nick: this.nick });
+    if (spawn && Number.isFinite(spawn.x) && Number.isFinite(spawn.y) && Number.isFinite(spawn.z)) {
+      qs.set('sx', String(Math.round(spawn.x * 10) / 10));
+      qs.set('sy', String(Math.round(spawn.y * 10) / 10));
+      qs.set('sz', String(Math.round(spawn.z * 10) / 10));
+      if (Number.isFinite(spawn.yaw)) qs.set('syaw', String(Math.round(spawn.yaw * 1000) / 1000));
+    }
+    const wsUrl = `${MP_BASE_URL}/ws?${qs.toString()}`;
     let ws;
     try {
       ws = new WebSocket(wsUrl);
@@ -294,7 +302,7 @@ export class MultiplayerClient {
     this.reconnectDelay = Math.min(12000, Math.floor(this.reconnectDelay * 1.6));
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
-      if (this.mapId) this.connect(this.mapId, this.nick);
+      if (this.mapId) this.connect(this.mapId, this.nick, this.spawn);
     }, delay);
   }
 

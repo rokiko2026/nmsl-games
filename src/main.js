@@ -4,7 +4,7 @@ import { BhopPhysics, TICK_DT } from './physics.js?v=15';
 import { MAPS } from './maps.js?v=16';
 import { sfx } from './audio.js?v=8';
 import { createKnifeViewmodel, KNIFE_SKINS } from './viewmodel.js?v=8';
-import { MultiplayerClient } from './net.js?v=8';
+import { MultiplayerClient } from './net.js?v=9';
 import { GhostRecorder, GhostPlayer, GHOST_HZ, compactGhostReplay } from './ghost.js?v=8';
 import { UltraPostFX } from './postfx.js?v=10';
 import { createWorldAtmosphere } from './worldfx.js?v=11';
@@ -743,7 +743,7 @@ function loadMap(index, announce = true) {
   renderMapCards();
   renderLeaderboard([]);
   ghostPlayer.clear();
-  mp.connect(currentMap.id, settings.nick);
+  mp.connect(currentMap.id, settings.nick, getStageSpawn(1));
   loadGhostForMap(currentMap.id, announce);
 
   if (announce) {
