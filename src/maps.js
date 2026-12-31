@@ -1075,47 +1075,40 @@ function buildKzOdyssey() {
 }
 
 function buildSurfXoPeach() {
-  // surf_xo_peach — Pink Neon Peach Corridor (Tier 2)
+  // surf_xo_peach — 粉桃大跳台 (Tier 2): giant ski-jump launches between islands
   const blocks = [];
-  blocks.push(box(0, 760, 0, 420, 48, 320, 'start', { stage: 1 }));
-  blocks.push(pillar(-226, 712, 0, 32, 240, 320, 'neonWall'));
-  blocks.push(pillar(226, 712, 0, 32, 240, 320, 'neonWall'));
-  blocks.push(ramp(-220, 420, -780, 210, 250, 1140, 'z', 'right', 'neonRamp'));
-  blocks.push(ramp(220, 420, -780, 210, 250, 1140, 'z', 'left', 'neonRamp'));
-  for (let z = -500; z >= -1200; z -= 350) {
-    blocks.push(pillar(-340, 380, z, 28, 420, 28, 'neonWall'));
-    blocks.push(pillar(340, 380, z, 28, 420, 28, 'neonWall'));
-    blocks.push(pillar(0, 800, z, 708, 28, 28, 'neonWall'));
+  blocks.push(box(0, 1500, 900, 520, 48, 520, 'start', { stage: 1 }));
+  blocks.push(pillar(-286, 1452, 900, 32, 320, 520, 'neonWall'));
+  blocks.push(pillar(286, 1452, 900, 32, 320, 520, 'neonWall'));
+  blocks.push(ramp(0, 760, -500, 440, 520, 2400, 'z', 'both', 'neonRamp'));
+  blocks.push(box(0, 790, -1850, 440, 28, 360, 'boost', { boostVel: [0, 520, -980] }));
+  for (let i = 0; i < 3; i++) {
+    const z = -2600 - i * 900, y = 980 - i * 90;
+    blocks.push(pillar(-420, y - 260, z, 36, 520, 36, 'neonWall'));
+    blocks.push(pillar(420, y - 260, z, 36, 520, 36, 'neonWall'));
+    blocks.push(pillar(0, y + 260, z, 876, 36, 36, 'end'));
   }
-  blocks.push(ramp(0, 220, -2080, 360, 240, 1140, 'z', 'both', 'neonRamp'));
-  blocks.push(box(0, 280, -3000, 460, 48, 360, 'stage', { stage: 2, spawnYaw: 0 }));
-  blocks.push(ramp(200, -60, -3820, 350, 240, 1100, 'z', 'both', 'neonRamp'));
-  blocks.push(ramp(-220, -240, -5080, 350, 240, 1100, 'z', 'both', 'neonRamp'));
-  blocks.push(ramp(160, -420, -6340, 350, 240, 1100, 'z', 'both', 'neonRamp'));
-  blocks.push(box(160, -360, -7260, 460, 48, 400, 'stage', { stage: 3, spawnYaw: Math.PI / 2 }));
-  blocks.push(ramp(-560, -700, -7260, 1180, 240, 360, 'x', 'both', 'neonRamp'));
-  blocks.push(ramp(-1960, -880, -7080, 1180, 240, 360, 'x', 'both', 'neonRamp'));
-  blocks.push(box(-2880, -820, -7140, 460, 48, 420, 'stage', { stage: 4, spawnYaw: 0 }));
-  blocks.push(ramp(-3060, -1180, -8040, 210, 250, 1340, 'z', 'right', 'neonRamp'));
-  blocks.push(ramp(-2700, -1180, -8040, 210, 250, 1340, 'z', 'left', 'neonRamp'));
-  blocks.push(box(-2880, -1160, -9180, 620, 48, 520, 'end'));
-  blocks.push(pillar(-3206, -1208, -9180, 32, 300, 520, 'neonWall'));
-  blocks.push(pillar(-2554, -1208, -9180, 32, 300, 520, 'neonWall'));
-  blocks.push(pillar(-2880, -908, -8940, 684, 32, 32, 'end'));
+  blocks.push(ramp(0, 180, -5900, 520, 420, 1800, 'z', 'both', 'neonRamp'));
+  blocks.push(box(0, 320, -7250, 560, 48, 520, 'stage', { stage: 2 }));
+  blocks.push(ramp(-700, -260, -8600, 400, 420, 2000, 'z', 'both', 'neonRamp'));
+  blocks.push(box(-700, -230, -9750, 400, 28, 360, 'boost', { boostVel: [520, 560, -900] }));
+  blocks.push(ramp(500, -620, -11800, 520, 380, 1800, 'z', 'both', 'neonRamp'));
+  blocks.push(box(500, -500, -13200, 720, 48, 640, 'end'));
+  blocks.push(pillar(106, -548, -13200, 32, 340, 640, 'neonWall'));
+  blocks.push(pillar(894, -548, -13200, 32, 340, 640, 'neonWall'));
+  blocks.push(pillar(500, -208, -12920, 820, 32, 32, 'end'));
   return {
     id: 'surf_xo_peach',
     name: 'surf_xo_peach',
     mode: 'surf',
     theme: 'cyber',
-    label: '粉桃光廊',
+    label: '粉桃大跳台',
     tier: 'SURF · Tier 2',
-    desc: '粉色霓虹光廊：V 型滑道开局，交错双脊切边，中段左转高速走廊，终段双轨冲刺进终点。',
-    killY: -1750,
+    desc: '巨型跳台冲坡加速，飞跃三道霓虹门落上浮岛，再斜飞第二跳直达终点。',
+    killY: -1200,
     stages: [
-      { stage: 1, x: 0, y: 762, z: 60, yaw: 0 },
-      { stage: 2, x: 0, y: 282, z: -2960, yaw: 0 },
-      { stage: 3, x: 160, y: -358, z: -7260, yaw: Math.PI / 2 },
-      { stage: 4, x: -2880, y: -818, z: -7100, yaw: 0 }
+      { stage: 1, x: 0, y: 1502, z: 1020, yaw: 0 },
+      { stage: 2, x: 0, y: 322, z: -7180, yaw: 0 }
     ],
     blocks
   };
